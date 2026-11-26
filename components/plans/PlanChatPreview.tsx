@@ -139,15 +139,12 @@ export function PlanChatPanel({ tokens, hostId, messages, moreCount = 0 }: Panel
 
   return (
     <View
-      className="rounded-2xl border px-3 py-2.5"
-      style={{
-        experimental_backgroundImage: tokens.panelGradient,
-        borderColor: tokens.panelBorder,
-      }}
+      className="rounded-xl border bg-white px-2.5 pb-2 pt-[7px]"
+      style={{ borderColor: tokens.panelBorder }}
     >
-      <View className="mb-1.5 flex-row items-center gap-1.5">
-        <View className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: tokens.accentColor }} />
-        <Text className="flex-1 text-caption font-bold" style={{ color: tokens.accentColor }}>
+      <View className="mb-1 flex-row items-center gap-1.5">
+        <View className="h-[5px] w-[5px] rounded-full" style={{ backgroundColor: tokens.accentColor }} />
+        <Text className="flex-1 text-micro font-semibold" style={{ color: tokens.accentColor }}>
           {strings.plansFeed.chatPeekHint}
         </Text>
       </View>
@@ -174,8 +171,8 @@ export function PlanChatPanel({ tokens, hostId, messages, moreCount = 0 }: Panel
           className="z-10 -mt-1.5 self-center rounded-full bg-white px-3 py-0.5"
           style={styles.morePill}
         >
-          <Text className="text-label font-bold tracking-wide" style={{ color: tokens.accentColor }}>
-            {strings.plansFeed.chatPreviewMore(moreCount).toUpperCase()}
+          <Text className="text-micro font-semibold" style={{ color: tokens.accentColor }}>
+            {strings.plansFeed.chatPreviewMore(moreCount)}
           </Text>
         </View>
       ) : null}

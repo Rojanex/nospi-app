@@ -12,7 +12,8 @@ const OLDER_FADE = [0.35, 0.65]
 /** Only fade when there are more messages than the faded ones. */
 const FADE_MIN_MESSAGES = OLDER_FADE.length + 1
 
-export type ChatWindowAction = 'join' | 'open' | 'full'
+/** Bottom button of the floating chat. Members get none. */
+export type ChatWindowAction = 'join' | 'full'
 
 type Props = {
   title: string
@@ -23,7 +24,7 @@ type Props = {
   messages: PlanMessagePreview[] | null
   failed: boolean
   isMember: boolean
-  action: ChatWindowAction
+  action: ChatWindowAction | null
   interactive: boolean
   /** Shown when the chat was opened from the plan detail. */
   onBack?: () => void
@@ -50,12 +51,7 @@ export function PlanChatWindowBody({
   const scrollRef = useRef<ScrollView>(null)
   const fadeOlder = !isMember && (messages?.length ?? 0) >= FADE_MIN_MESSAGES
 
-  const actionLabel =
-    action === 'open'
-      ? strings.plansFeed.chatOpenCta
-      : action === 'full'
-        ? strings.plansFeed.spotsFull
-        : strings.plansFeed.joinCta
+  const actionLabel = action === 'full' ? strings.plansFeed.spotsFull : strings.plansFeed.joinCta
   const actionDisabled = action === 'full'
 
   return (
@@ -111,7 +107,7 @@ export function PlanChatWindowBody({
         )}
       </ScrollView>
 
-      {interactive ? (
+      {interactive && action ? (
         <View className="px-5 pb-5">
           <Pressable
             className="items-center rounded-full border py-3"
@@ -126,7 +122,7 @@ export function PlanChatWindowBody({
           >
             <Text
               className="text-body font-bold"
-              style={{ color: actionDisabled ? Colors.neutral.hint : Colors.white }}
+              style={{ color: actionDisabled ? Colors.neutral.hint : Colors.black[100] }}
             >
               {actionLabel}
             </Text>

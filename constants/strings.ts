@@ -115,7 +115,7 @@ export const strings = {
     hostCreatedByPrefix: 'creado por',
     planDetailMore: 'Ver detalles',
     planDetailClose: 'Cerrar',
-    descriptionTitle: 'DESCRIPCIÓN',
+    descriptionTitle: 'DE QUE VA',
     descriptionEmpty: 'Sin descripción todavía — el host no agregó detalles.',
     likeA11y: (n: number) => (n === 1 ? 'Me gusta, 1 persona' : `Me gusta, ${n} personas`),
     chatPreviewEmpty: 'aún nadie ha escrito — sé el primero',
@@ -125,7 +125,6 @@ export const strings = {
     chatPeekOlder: 'entra al parche para ver todo el chat',
     chatPeekOpenA11y: 'Ver el chat del plan',
     chatPeekBack: 'Volver al plan',
-    chatOpenCta: 'abrir chat',
   },
   newPlan: {
     activityTypeSection: '¿qué tipo de plan es?',

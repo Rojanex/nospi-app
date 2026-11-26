@@ -72,10 +72,11 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
     const meta = getActivityMeta(primaryType)
     const gradientTokens = getPlanGradientTokens(plan.activity_type)
     const chatPreview = usePlanModalMessagePreview(plan.id, visible)
-    const tags = plan.activity_type
+    const typeMetas = plan.activity_type
       .split('|')
-      .map(t => t.trim().toUpperCase())
-      .join(' · ')
+      .map(t => getActivityMeta(t.trim().toLowerCase()))
+    const typeEmojis = typeMetas.map(m => m.emoji).join(' ')
+    const typeLabels = typeMetas.map(m => m.label).join(', ')
 
     const statusLine =
       plan.spots_left <= 0
@@ -83,7 +84,7 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
         : plan.spots_left <= 2
           ? strings.plansFeed.soloSpots(plan.spots_left)
           : strings.plansFeed.spotsLeft(plan.spots_left)
-    const statusColor = plan.spots_left <= 2 ? Colors.tone.orange : Colors.black[400]
+    const statusColor = plan.spots_left <= 2 ? Colors.tone.orangeInk : Colors.black[400]
 
     const description = plan.description?.trim()
     const people =
@@ -110,7 +111,11 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
     const showMoreMenu = interactive && !plan.user_is_host && view === 'detail'
 
     const isMember = joined || plan.user_is_host
-    const chatAction: ChatWindowAction = isMember ? 'open' : plan.spots_left <= 0 ? 'full' : 'join'
+    const chatAction: ChatWindowAction | null = isMember
+      ? null
+      : plan.spots_left <= 0
+        ? 'full'
+        : 'join'
     const chatMessages = chatPreview.failed ? null : chatPreview.messages
     const showChatEntry = !!chatMessages && chatMessages.length > 0
     const closingRef = useRef(false)
@@ -201,14 +206,8 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
       dismiss()
     }
 
-    /** Members go to the real chat; onJoin already opens it for someone who's in the plan. */
     function handleChatAction() {
-      if (chatAction === 'full') return
-      if (chatAction === 'open') {
-        onJoin(plan.id)
-        dismiss()
-        return
-      }
+      if (chatAction !== 'join') return
       handleJoinPress()
     }
 
@@ -267,6 +266,8 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
           className="max-h-[80%] w-full overflow-hidden rounded-[22px] bg-white"
           style={[
             styles.card,
+            // A strip of the plan type's color on top, like the feed card it opened from.
+            { borderTopWidth: 6, borderTopColor: meta.surface },
             view === 'chat' ? { experimental_backgroundImage: gradientTokens.panelGradient } : null,
             cardStyle,
           ]}
@@ -305,35 +306,32 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
               showsVerticalScrollIndicator={false}
               contentContainerClassName="px-5 pb-5 pt-5"
             >
-              <View
-                className={`mb-4 flex-row items-start gap-2.5 ${showMoreMenu ? 'pr-16' : interactive ? 'pr-8' : ''}`}
-              >
+              <View className="gap-1">
                 <View
-                  className="h-11 w-11 items-center justify-center rounded-xl"
-                  style={{ backgroundColor: meta.surface }}
+                  className={`flex-row items-center gap-2 ${showMoreMenu ? 'pr-16' : interactive ? 'pr-8' : ''}`}
                 >
-                  <Text className="text-[22px]">{meta.emoji}</Text>
-                </View>
-                <View className="flex-1 gap-0.5">
                   <Text
-                    className="text-label font-bold tracking-wide"
+                    className="shrink text-caption font-semibold"
                     style={{ color: meta.accent }}
+                    numberOfLines={1}
                   >
-                    {tags}
+                    {plan.date_time}
                   </Text>
-                  <Text className="text-lead font-bold text-black-100">{plan.title}</Text>
+                  <Text className="text-[16px] leading-[20px]" accessibilityLabel={typeLabels}>
+                    {typeEmojis}
+                  </Text>
                 </View>
+                <Text className="text-[23px] font-black leading-[27px] text-black-100">
+                  {plan.title}
+                </Text>
+                <View className="flex-row items-center gap-1">
+                  <Ionicons name="location-sharp" size={14} color={Colors.black[300]} />
+                  <Text className="shrink text-caption text-black-500">{plan.location_name}</Text>
+                </View>
+                <Text className="mt-0.5 text-caption font-semibold" style={{ color: statusColor }}>
+                  {statusLine}
+                </Text>
               </View>
-
-              <View className="mb-3 flex-row items-center gap-1.5">
-                <Ionicons name="location-sharp" size={14} color={Colors.black[300]} />
-                <Text className="flex-1 text-caption text-black-400">{plan.location_name}</Text>
-              </View>
-
-              <Text className="text-lead font-bold text-black-100">{plan.date_time}</Text>
-              <Text className="mt-0.5 text-caption" style={{ color: statusColor }}>
-                {statusLine}
-              </Text>
 
               <View className="mt-4 rounded-[14px] bg-neutral-softTint px-3.5 py-3">
                 <Text className="mb-1 text-label font-bold tracking-wide text-neutral-label">
@@ -419,7 +417,7 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
                 >
                   <Text
                     className="text-body font-bold"
-                    style={{ color: joined ? Colors.neutral.hint : Colors.white }}
+                    style={{ color: joined ? Colors.neutral.hint : Colors.black[100] }}
                   >
                     {strings.plansFeed.joinCta}
                   </Text>
