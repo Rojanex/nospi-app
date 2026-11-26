@@ -1,9 +1,10 @@
 import { Colors } from '@/assets/constants/Colors'
 import { PlanChatPanel } from '@/components/plans/PlanChatPreview'
-import { PlanDetailModal } from '@/components/plans/PlanDetailModal'
+import { PlanDetailModal, PlanWindowView } from '@/components/plans/PlanDetailModal'
 import { getActivityMeta } from '@/constants/activityMeta'
 import { strings } from '@/constants/strings'
 import { FounderMark } from '@/components/profile/FounderMark'
+import { PLAN_PEEK_HOLD_MS } from '@/lib/env_reader'
 import { getPlanGradientTokens } from '@/lib/plans/gradientTokens'
 import { usePlanCardMessagePreview } from '@/lib/plans/usePlanMessagePreview'
 import { usePlanLike } from '@/lib/plans/usePlanLike'
@@ -27,12 +28,13 @@ import { scheduleOnRN } from 'react-native-worklets'
 interface Props {
   plan: Plan
   onJoin: (id: string) => void
-  onPeekStart?: (plan: Plan) => void
+  onPeekStart?: (plan: Plan, view: PlanWindowView) => void
   onPeekEnd?: () => void
 }
 
 export function PlanCard({ plan, onJoin, onPeekStart, onPeekEnd }: Props) {
   const [detailOpen, setDetailOpen] = useState(false)
+  const [detailView, setDetailView] = useState<PlanWindowView>('detail')
   const pressScale = useSharedValue(1)
   const pressY = useSharedValue(0)
 
@@ -43,6 +45,8 @@ export function PlanCard({ plan, onJoin, onPeekStart, onPeekEnd }: Props) {
 
   const like = usePlanLike(plan)
   const chatPreview = usePlanCardMessagePreview(plan.id)
+  const showChatPanel =
+    !chatPreview.failed && (chatPreview.messages === null || chatPreview.messages.length > 0)
 
   const statusLine =
     plan.spots_left <= 0
@@ -85,15 +89,25 @@ export function PlanCard({ plan, onJoin, onPeekStart, onPeekEnd }: Props) {
     )
   }, [pressScale, pressY])
 
-  const openDetailSticky = useCallback(() => {
+  const openSticky = useCallback((view: PlanWindowView) => {
+    setDetailView(view)
     setDetailOpen(true)
   }, [])
 
-  const openDetailPeek = useCallback(() => {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
-    playPeekMotion()
-    onPeekStart?.(plan)
-  }, [onPeekStart, plan, playPeekMotion])
+  const openDetailSticky = useCallback(() => openSticky('detail'), [openSticky])
+  const openChatSticky = useCallback(() => openSticky('chat'), [openSticky])
+
+  const startPeek = useCallback(
+    (view: PlanWindowView) => {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
+      playPeekMotion()
+      onPeekStart?.(plan, view)
+    },
+    [onPeekStart, plan, playPeekMotion],
+  )
+
+  const openDetailPeek = useCallback(() => startPeek('detail'), [startPeek])
+  const openChatPeek = useCallback(() => startPeek('chat'), [startPeek])
 
   const endPeek = useCallback(() => {
     onPeekEnd?.()
@@ -130,12 +144,41 @@ export function PlanCard({ plan, onJoin, onPeekStart, onPeekEnd }: Props) {
     [handleLikePress],
   )
 
+  // The chat panel has its own tap and hold (same rules as the card), and the card waits for them.
+  const chatLongPress = useMemo(
+    () =>
+      Gesture.LongPress()
+        .minDuration(PLAN_PEEK_HOLD_MS)
+        .maxDistance(9999)
+        .shouldCancelWhenOutside(false)
+        .onStart(() => {
+          scheduleOnRN(openChatPeek)
+        })
+        .onFinalize((_e, success) => {
+          if (success) scheduleOnRN(endPeek)
+        }),
+    [endPeek, openChatPeek],
+  )
+
+  const chatTap = useMemo(
+    () =>
+      Gesture.Tap().onEnd(() => {
+        scheduleOnRN(openChatSticky)
+      }),
+    [openChatSticky],
+  )
+
+  const chatGesture = useMemo(
+    () => Gesture.Exclusive(chatLongPress, chatTap),
+    [chatLongPress, chatTap],
+  )
+
   const gesture = useMemo(() => {
     const longPress = Gesture.LongPress()
-      .minDuration(350)
+      .minDuration(PLAN_PEEK_HOLD_MS)
       .maxDistance(9999)
       .shouldCancelWhenOutside(false)
-      .requireExternalGestureToFail(joinGesture, likeGesture)
+      .requireExternalGestureToFail(joinGesture, likeGesture, chatLongPress, chatTap)
       .onStart(() => {
         scheduleOnRN(openDetailPeek)
       })
@@ -144,13 +187,21 @@ export function PlanCard({ plan, onJoin, onPeekStart, onPeekEnd }: Props) {
       })
 
     const tap = Gesture.Tap()
-      .requireExternalGestureToFail(joinGesture, likeGesture)
+      .requireExternalGestureToFail(joinGesture, likeGesture, chatLongPress, chatTap)
       .onEnd(() => {
         scheduleOnRN(openDetailSticky)
       })
 
     return Gesture.Exclusive(longPress, tap)
-  }, [endPeek, joinGesture, likeGesture, openDetailPeek, openDetailSticky])
+  }, [
+    chatLongPress,
+    chatTap,
+    endPeek,
+    joinGesture,
+    likeGesture,
+    openDetailPeek,
+    openDetailSticky,
+  ])
 
   return (
     <View>
@@ -259,18 +310,24 @@ export function PlanCard({ plan, onJoin, onPeekStart, onPeekEnd }: Props) {
               </View>
             </View>
 
-            {chatPreview.failed ? null : (
-              <View className="px-3.5 pb-3.5">
-                <PlanChatPanel
-                  tokens={gradientTokens}
-                  hostId={plan.host_id}
-                  messages={chatPreview.messages}
-                  moreCount={chatPreview.moreCount}
-                  showSeeAll
-                  compact
-                />
-              </View>
-            )}
+            {showChatPanel ? (
+              <GestureDetector gesture={chatGesture}>
+                <View
+                  className="px-3.5 pb-3.5"
+                  collapsable={false}
+                  accessible
+                  accessibilityRole="button"
+                  accessibilityLabel={strings.plansFeed.chatPeekOpenA11y}
+                >
+                  <PlanChatPanel
+                    tokens={gradientTokens}
+                    hostId={plan.host_id}
+                    messages={chatPreview.messages}
+                    moreCount={chatPreview.moreCount}
+                  />
+                </View>
+              </GestureDetector>
+            ) : null}
 
             <View className="flex-row items-center gap-1.5 bg-neutral-softTint px-3.5 py-3">
               <View className="flex-row items-center">
@@ -317,6 +374,7 @@ export function PlanCard({ plan, onJoin, onPeekStart, onPeekEnd }: Props) {
       <PlanDetailModal
         visible={detailOpen}
         plan={plan}
+        initialView={detailView}
         onClose={() => setDetailOpen(false)}
         onJoin={onJoin}
       />

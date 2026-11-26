@@ -131,3 +131,16 @@ export const AVATAR_JPEG_QUALITY_PERCENT = readEnvInt(
   process.env.EXPO_PUBLIC_AVATAR_JPEG_QUALITY_PERCENT,
   80,
 )
+
+// Plan card peeks (NOS-99). Hold time before a long press opens the detail or chat peek,
+// and how many of the latest messages the held detail shows inline.
+export const PLAN_PEEK_HOLD_MS = readEnvInt(
+  'EXPO_PUBLIC_PLAN_PEEK_HOLD_MS',
+  process.env.EXPO_PUBLIC_PLAN_PEEK_HOLD_MS,
+  350,
+)
+export const HELD_DETAIL_CHAT_MESSAGES = readEnvInt(
+  'EXPO_PUBLIC_HELD_DETAIL_CHAT_MESSAGES',
+  process.env.EXPO_PUBLIC_HELD_DETAIL_CHAT_MESSAGES,
+  3,
+)

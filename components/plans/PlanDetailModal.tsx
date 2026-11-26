@@ -3,15 +3,18 @@ import { ReportSheet } from '@/components/moderation/ReportSheet'
 import { FounderMark } from '@/components/profile/FounderMark'
 import { PublicProfileSheet } from '@/components/profile/PublicProfileSheet'
 import { DropdownMenu } from '@/components/ui/DropdownMenu'
-import { PlanChatPanel } from '@/components/plans/PlanChatPreview'
+import { ChatPeekEntryRow, ChatPeekInlinePanel } from '@/components/plans/PlanChatPreview'
+import { ChatWindowAction, PlanChatWindowBody } from '@/components/plans/PlanChatWindow'
 import { getActivityMeta } from '@/constants/activityMeta'
 import { strings } from '@/constants/strings'
+import { HELD_DETAIL_CHAT_MESSAGES, PLAN_PEEK_HOLD_MS } from '@/lib/env_reader'
 import { refreshAfterBlockChange, type ReportTarget } from '@/lib/moderation/api'
 import { getPlanGradientTokens } from '@/lib/plans/gradientTokens'
 import { usePlanModalMessagePreview } from '@/lib/plans/usePlanMessagePreview'
 import { avatarColorsForId } from '@/lib/utils/avatar'
 import { Plan } from '@/types'
 import { Ionicons } from '@expo/vector-icons'
+import * as Haptics from 'expo-haptics'
 import { Image } from 'expo-image'
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import {
@@ -38,6 +41,9 @@ export type PlanDetailModalHandle = {
   dismiss: () => void
 }
 
+/** The floating window shows either the plan detail or the plan's chat peek. */
+export type PlanWindowView = 'detail' | 'chat'
+
 type PlanDetailModalProps = {
   visible: boolean
   plan: Plan
@@ -45,6 +51,8 @@ type PlanDetailModalProps = {
   onJoin: (id: string) => void
   presentation?: 'modal' | 'hosted'
   interactive?: boolean
+  /** Which view the window opens on. Tapping the card's chat panel opens straight on 'chat'. */
+  initialView?: PlanWindowView
 }
 
 export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModalProps>(
@@ -56,6 +64,7 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
       onJoin,
       presentation = 'modal',
       interactive = true,
+      initialView = 'detail',
     },
     ref,
   ) {
@@ -93,7 +102,17 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
     const [menuOpen, setMenuOpen] = useState(false)
     const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null)
     const [profileUserId, setProfileUserId] = useState<string | null>(null)
-    const showMoreMenu = interactive && !plan.user_is_host
+    const [view, setView] = useState<PlanWindowView>(initialView)
+    /** True when the chat was opened from the detail, so it gets a back arrow. */
+    const [chatFromDetail, setChatFromDetail] = useState(false)
+    /** True while the finger holds the detail's entry row (chat drawn over the detail). */
+    const [holdingChat, setHoldingChat] = useState(false)
+    const showMoreMenu = interactive && !plan.user_is_host && view === 'detail'
+
+    const isMember = joined || plan.user_is_host
+    const chatAction: ChatWindowAction = isMember ? 'open' : plan.spots_left <= 0 ? 'full' : 'join'
+    const chatMessages = chatPreview.failed ? null : chatPreview.messages
+    const showChatEntry = !!chatMessages && chatMessages.length > 0
     const closingRef = useRef(false)
 
     const backdropOpacity = useSharedValue(0)
@@ -103,6 +122,13 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
     useEffect(() => {
       setJoined(plan.user_joined)
     }, [plan.user_joined])
+
+    useEffect(() => {
+      if (!visible) return
+      setView(initialView)
+      setChatFromDetail(false)
+      setHoldingChat(false)
+    }, [visible, initialView])
 
     useEffect(() => {
       if (!visible) return
@@ -175,6 +201,53 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
       dismiss()
     }
 
+    /** Members go to the real chat; onJoin already opens it for someone who's in the plan. */
+    function handleChatAction() {
+      if (chatAction === 'full') return
+      if (chatAction === 'open') {
+        onJoin(plan.id)
+        dismiss()
+        return
+      }
+      handleJoinPress()
+    }
+
+    function openChatFromDetail() {
+      setChatFromDetail(true)
+      setView('chat')
+    }
+
+    function backToDetail() {
+      setChatFromDetail(false)
+      setView('detail')
+    }
+
+    function startChatHold() {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
+      setHoldingChat(true)
+    }
+
+    function endChatHold() {
+      setHoldingChat(false)
+    }
+
+    const chatBody = (bodyInteractive: boolean, onBack?: () => void) => (
+      <PlanChatWindowBody
+        title={plan.title}
+        emoji={meta.emoji}
+        tokens={gradientTokens}
+        hostId={plan.host_id}
+        messages={chatPreview.messages}
+        failed={chatPreview.failed}
+        isMember={isMember}
+        action={chatAction}
+        interactive={bodyInteractive}
+        onBack={onBack}
+        onAction={handleChatAction}
+        reserveCloseSpace={interactive}
+      />
+    )
+
     const body = (
       <View
         className="flex-1 items-center justify-center px-6"
@@ -192,7 +265,11 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
 
         <Animated.View
           className="max-h-[80%] w-full overflow-hidden rounded-[22px] bg-white"
-          style={[styles.card, cardStyle]}
+          style={[
+            styles.card,
+            view === 'chat' ? { experimental_backgroundImage: gradientTokens.panelGradient } : null,
+            cardStyle,
+          ]}
           pointerEvents={interactive ? 'auto' : 'none'}
         >
           {interactive ? (
@@ -219,121 +296,147 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
             </Pressable>
           ) : null}
 
-          <ScrollView
-            bounces={false}
-            scrollEnabled={interactive}
-            showsVerticalScrollIndicator={false}
-            contentContainerClassName="px-5 pb-5 pt-5"
-          >
-            <View
-              className={`mb-4 flex-row items-start gap-2.5 ${showMoreMenu ? 'pr-16' : interactive ? 'pr-8' : ''}`}
+          {view === 'chat' ? (
+            chatBody(interactive, chatFromDetail && interactive ? backToDetail : undefined)
+          ) : (
+            <ScrollView
+              bounces={false}
+              scrollEnabled={interactive}
+              showsVerticalScrollIndicator={false}
+              contentContainerClassName="px-5 pb-5 pt-5"
             >
               <View
-                className="h-11 w-11 items-center justify-center rounded-xl"
-                style={{ backgroundColor: meta.surface }}
+                className={`mb-4 flex-row items-start gap-2.5 ${showMoreMenu ? 'pr-16' : interactive ? 'pr-8' : ''}`}
               >
-                <Text className="text-[22px]">{meta.emoji}</Text>
-              </View>
-              <View className="flex-1 gap-0.5">
-                <Text
-                  className="text-label font-bold tracking-wide"
-                  style={{ color: meta.accent }}
+                <View
+                  className="h-11 w-11 items-center justify-center rounded-xl"
+                  style={{ backgroundColor: meta.surface }}
                 >
-                  {tags}
+                  <Text className="text-[22px]">{meta.emoji}</Text>
+                </View>
+                <View className="flex-1 gap-0.5">
+                  <Text
+                    className="text-label font-bold tracking-wide"
+                    style={{ color: meta.accent }}
+                  >
+                    {tags}
+                  </Text>
+                  <Text className="text-lead font-bold text-black-100">{plan.title}</Text>
+                </View>
+              </View>
+
+              <View className="mb-3 flex-row items-center gap-1.5">
+                <Ionicons name="location-sharp" size={14} color={Colors.black[300]} />
+                <Text className="flex-1 text-caption text-black-400">{plan.location_name}</Text>
+              </View>
+
+              <Text className="text-lead font-bold text-black-100">{plan.date_time}</Text>
+              <Text className="mt-0.5 text-caption" style={{ color: statusColor }}>
+                {statusLine}
+              </Text>
+
+              <View className="mt-4 rounded-[14px] bg-neutral-softTint px-3.5 py-3">
+                <Text className="mb-1 text-label font-bold tracking-wide text-neutral-label">
+                  {strings.plansFeed.descriptionTitle}
                 </Text>
-                <Text className="text-lead font-bold text-black-100">{plan.title}</Text>
-              </View>
-            </View>
-
-            <View className="mb-3 flex-row items-center gap-1.5">
-              <Ionicons name="location-sharp" size={14} color={Colors.black[300]} />
-              <Text className="flex-1 text-caption text-black-400">{plan.location_name}</Text>
-            </View>
-
-            <Text className="text-lead font-bold text-black-100">{plan.date_time}</Text>
-            <Text className="mt-0.5 text-caption" style={{ color: statusColor }}>
-              {statusLine}
-            </Text>
-
-            <View className="mt-4 rounded-[14px] bg-neutral-softTint px-3.5 py-3">
-              <Text className="mb-1 text-label font-bold tracking-wide text-neutral-label">
-                {strings.plansFeed.descriptionTitle}
-              </Text>
-              <Text
-                className={`text-body ${description ? 'text-black-100' : 'text-black-400'}`}
-              >
-                {description || strings.plansFeed.descriptionEmpty}
-              </Text>
-            </View>
-
-            {chatPreview.failed ? null : (
-              <View className="mt-4">
-                <PlanChatPanel
-                  tokens={gradientTokens}
-                  hostId={plan.host_id}
-                  messages={chatPreview.messages}
-                />
-              </View>
-            )}
-
-            <View className="mt-4 gap-2.5">
-              {people.map(person => {
-                const colors = avatarColorsForId(person.user_id)
-                return (
-                  <View key={person.user_id} className="flex-row items-center gap-2.5">
-                    {person.avatar_url ? (
-                      <Image
-                        source={{ uri: person.avatar_url }}
-                        className="h-7 w-7 rounded-full"
-                        cachePolicy="memory-disk"
-                        contentFit="cover"
-                      />
-                    ) : (
-                      <View
-                        className="h-7 w-7 items-center justify-center rounded-full"
-                        style={{ backgroundColor: colors.bg }}
-                      >
-                        <Text className="text-micro font-bold" style={{ color: colors.text }}>
-                          {person.initials}
-                        </Text>
-                      </View>
-                    )}
-                    <Text className="flex-1 text-body font-medium text-black-100" numberOfLines={1}>
-                      {person.name}
-                    </Text>
-                  </View>
-                )
-              })}
-            </View>
-
-            <View className="mt-3 flex-row items-center gap-1.5">
-              <Text className="shrink text-caption text-black-400" numberOfLines={1}>
-                {strings.plansFeed.hostCreatedByPrefix} {plan.host_name}
-              </Text>
-              {plan.host_is_founder ? <FounderMark size="sm" /> : null}
-            </View>
-
-            {interactive ? (
-              <Pressable
-                className="mt-5 items-center rounded-full border py-3"
-                style={{
-                  backgroundColor: joined ? Colors.white : Colors.buttons.orange,
-                  borderColor: joined ? Colors.neutral.border : Colors.buttons.orange,
-                }}
-                onPress={handleJoinPress}
-                disabled={joined}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: joined }}
-              >
                 <Text
-                  className="text-body font-bold"
-                  style={{ color: joined ? Colors.neutral.hint : Colors.white }}
+                  className={`text-body ${description ? 'text-black-100' : 'text-black-400'}`}
                 >
-                  {strings.plansFeed.joinCta}
+                  {description || strings.plansFeed.descriptionEmpty}
                 </Text>
-              </Pressable>
-            ) : null}
-          </ScrollView>
+              </View>
+
+              {showChatEntry && !interactive ? (
+                <View className="mt-4">
+                  <ChatPeekInlinePanel
+                    tokens={gradientTokens}
+                    hostId={plan.host_id}
+                    messages={(chatMessages ?? []).slice(-HELD_DETAIL_CHAT_MESSAGES)}
+                  />
+                </View>
+              ) : showChatEntry ? (
+                <Pressable
+                  className="mt-4"
+                  onPress={openChatFromDetail}
+                  onLongPress={startChatHold}
+                  onPressOut={endChatHold}
+                  delayLongPress={PLAN_PEEK_HOLD_MS}
+                  accessibilityRole="button"
+                  accessibilityLabel={strings.plansFeed.chatPeekOpenA11y}
+                >
+                  <ChatPeekEntryRow tokens={gradientTokens} messages={chatMessages ?? []} />
+                </Pressable>
+              ) : null}
+
+              <View className="mt-4 gap-2.5">
+                {people.map(person => {
+                  const colors = avatarColorsForId(person.user_id)
+                  return (
+                    <View key={person.user_id} className="flex-row items-center gap-2.5">
+                      {person.avatar_url ? (
+                        <Image
+                          source={{ uri: person.avatar_url }}
+                          className="h-7 w-7 rounded-full"
+                          cachePolicy="memory-disk"
+                          contentFit="cover"
+                        />
+                      ) : (
+                        <View
+                          className="h-7 w-7 items-center justify-center rounded-full"
+                          style={{ backgroundColor: colors.bg }}
+                        >
+                          <Text className="text-micro font-bold" style={{ color: colors.text }}>
+                            {person.initials}
+                          </Text>
+                        </View>
+                      )}
+                      <Text className="flex-1 text-body font-medium text-black-100" numberOfLines={1}>
+                        {person.name}
+                      </Text>
+                    </View>
+                  )
+                })}
+              </View>
+
+              <View className="mt-3 flex-row items-center gap-1.5">
+                <Text className="shrink text-caption text-black-400" numberOfLines={1}>
+                  {strings.plansFeed.hostCreatedByPrefix} {plan.host_name}
+                </Text>
+                {plan.host_is_founder ? <FounderMark size="sm" /> : null}
+              </View>
+
+              {interactive ? (
+                <Pressable
+                  className="mt-5 items-center rounded-full border py-3"
+                  style={{
+                    backgroundColor: joined ? Colors.white : Colors.buttons.orange,
+                    borderColor: joined ? Colors.neutral.border : Colors.buttons.orange,
+                  }}
+                  onPress={handleJoinPress}
+                  disabled={joined}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: joined }}
+                >
+                  <Text
+                    className="text-body font-bold"
+                    style={{ color: joined ? Colors.neutral.hint : Colors.white }}
+                  >
+                    {strings.plansFeed.joinCta}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </ScrollView>
+          )}
+
+          {holdingChat && view === 'detail' ? (
+            <View
+              pointerEvents="none"
+              className="absolute inset-0 z-20"
+              style={{ experimental_backgroundImage: gradientTokens.panelGradient }}
+            >
+              {chatBody(false)}
+            </View>
+          ) : null}
 
           <DropdownMenu
             open={menuOpen}

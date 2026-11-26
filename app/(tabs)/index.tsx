@@ -4,6 +4,7 @@ import { PlanCardSkeleton } from '@/components/plans/PlanCardSkeleton'
 import {
   PlanDetailModal,
   PlanDetailModalHandle,
+  PlanWindowView,
 } from '@/components/plans/PlanDetailModal'
 import { FeedFilter, PlansHeader } from '@/components/plans/PlansHeader'
 import { PlansHeaderSkeleton } from '@/components/plans/PlansHeaderSkeleton'
@@ -49,6 +50,7 @@ export default function IndexScreen() {
   const [locationHint, setLocationHint] = useState<string | null>(null)
   const [nextPlan, setNextPlan] = useState<Plan | null>(null)
   const [peekPlan, setPeekPlan] = useState<Plan | null>(null)
+  const [peekView, setPeekView] = useState<PlanWindowView>('detail')
   const feedRequestIdRef = useRef(0)
   const hasLoadedFeedRef = useRef(false)
   const [isFiltering, setIsFiltering] = useState(false)
@@ -186,7 +188,8 @@ export default function IndexScreen() {
     })()
   }, [listRef])
 
-  const handlePeekStart = useCallback((plan: Plan) => {
+  const handlePeekStart = useCallback((plan: Plan, view: PlanWindowView) => {
+    setPeekView(view)
     setPeekPlan(plan)
   }, [])
 
@@ -352,6 +355,7 @@ export default function IndexScreen() {
             plan={peekPlan}
             presentation="hosted"
             interactive={false}
+            initialView={peekView}
             onClose={() => setPeekPlan(null)}
             onJoin={handleJoin}
           />

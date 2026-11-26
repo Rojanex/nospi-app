@@ -42,3 +42,5 @@ yarn-error.*
 
 app-example
 supabase/sql/
+.agents/
+skills-lock.json
