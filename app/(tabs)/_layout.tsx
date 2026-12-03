@@ -2,6 +2,7 @@ import { Colors } from '@/assets/constants/Colors'
 import { Icon } from '@/assets/icons'
 import { NewPlanSheet } from '@/components/plans/NewPlanSheet'
 import { strings } from '@/constants/strings'
+import { usePendingRequestsBadge } from '@/lib/chats/usePendingRequestsBadge'
 import { Tabs } from 'expo-router'
 import React, { useMemo, useState } from 'react'
 import { Dimensions, View } from 'react-native'
@@ -26,6 +27,8 @@ const _Layout = () => {
   const scrollOffset = useSharedValue(0)
   const pickerOpen = useSharedValue(0)
   const touchStartY = useSharedValue(0)
+  // Host: pending join requests on the Chats tab (React Navigation's badge fades and scales in).
+  const pendingRequests = usePendingRequestsBadge()
 
   const sheetStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: translateY.value }],
@@ -148,6 +151,16 @@ const _Layout = () => {
           options={{
             title: strings.tabs.chats,
             headerShown: false,
+            tabBarBadge: pendingRequests > 0 ? pendingRequests : undefined,
+            tabBarBadgeStyle: {
+              backgroundColor: Colors.buttons.orange,
+              color: Colors.black[100],
+              fontWeight: '700',
+            },
+            tabBarAccessibilityLabel:
+              pendingRequests > 0
+                ? `${strings.tabs.chats}, ${strings.losMios.requestsTabA11y(pendingRequests)}`
+                : strings.tabs.chats,
             tabBarIcon: ({ color, size }) => (
               <Icon name="planesList" size={size} color={color} />
             ),

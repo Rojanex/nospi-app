@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase'
 import { Plan, PlanRow } from '@/types'
 
 const PLAN_SELECT =
-  '*, plan_members(user_id, profiles(display_name, avatar_url)), host:profiles!created_by(display_name, avatar_url, is_founder)'
+  '*, plan_members(user_id, status, profiles(display_name, avatar_url)), host:profiles!created_by(display_name, avatar_url, is_founder)'
 
 const PAGE_SIZE = 20
 
@@ -33,6 +33,11 @@ async function requireUserId(): Promise<string> {
     throw new Error('Not authenticated')
   }
   return data.user.id
+}
+
+/** A declined person doesn't see that plan in the feed anymore (NOS-64). */
+function withoutDeclined(plans: Plan[]): Plan[] {
+  return plans.filter(plan => plan.user_status !== 'declined')
 }
 
 function sanitizeSearchQuery(searchQuery: string): string {
@@ -100,7 +105,9 @@ async function fetchNearbyPlansPage(
   const likedPlanIds = await loadLikedPlanIds(rows.map(row => row.id), userId)
 
   return {
-    plans: rows.map(row => mapRowToPlan(row, userId, row.host ?? undefined, likedPlanIds)),
+    plans: withoutDeclined(
+      rows.map(row => mapRowToPlan(row, userId, row.host ?? undefined, likedPlanIds)),
+    ),
     more: rpcRows.length === PAGE_SIZE,
   }
 }
@@ -154,7 +161,9 @@ export async function fetchPlansPage(
   const rows = (data as PlanRow[]) ?? []
   const likedPlanIds = await loadLikedPlanIds(rows.map(row => row.id), userId)
   return {
-    plans: rows.map(row => mapRowToPlan(row, userId, row.host ?? undefined, likedPlanIds)),
+    plans: withoutDeclined(
+      rows.map(row => mapRowToPlan(row, userId, row.host ?? undefined, likedPlanIds)),
+    ),
     more: rows.length === PAGE_SIZE,
   }
 }
@@ -165,9 +174,10 @@ export async function fetchNextJoinedPlan(): Promise<Plan | null> {
   const { data, error } = await supabase
     .from('plans')
     .select(
-      '*, plan_members!inner(user_id, profiles(display_name, avatar_url)), host:profiles!created_by(display_name, avatar_url, is_founder)',
+      '*, plan_members!inner(user_id, status, profiles(display_name, avatar_url)), host:profiles!created_by(display_name, avatar_url, is_founder)',
     )
     .eq('plan_members.user_id', userId)
+    .eq('plan_members.status', 'approved')
     .gt('date_time', new Date().toISOString())
     .order('date_time', { ascending: true })
     .limit(1)
@@ -180,6 +190,27 @@ export async function fetchNextJoinedPlan(): Promise<Plan | null> {
   const row = data?.[0] as PlanRow | undefined
   if (!row) return null
   return mapRowToPlan(row, userId, row.host ?? undefined)
+}
+
+/** One plan with the same shape as the feed (Chats tab opens the floating chat peek from it). */
+export async function fetchPlanById(planId: string): Promise<Plan | null> {
+  const userId = await requireUserId()
+
+  const { data, error } = await supabase
+    .from('plans')
+    .select(PLAN_SELECT)
+    .eq('id', planId)
+    .maybeSingle()
+
+  if (error) {
+    console.error('[fetchPlanById]', error)
+    throw error
+  }
+
+  const row = data as PlanRow | null
+  if (!row) return null
+  const likedPlanIds = await loadLikedPlanIds([row.id], userId)
+  return mapRowToPlan(row, userId, row.host ?? undefined, likedPlanIds)
 }
 
 /** Upcoming active plans the current user liked, soonest first. */

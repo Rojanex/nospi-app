@@ -3,13 +3,21 @@ import { ReportSheet } from '@/components/moderation/ReportSheet'
 import { FounderMark } from '@/components/profile/FounderMark'
 import { PublicProfileSheet } from '@/components/profile/PublicProfileSheet'
 import { DropdownMenu } from '@/components/ui/DropdownMenu'
+import { MoreButton } from '@/components/ui/MoreButton'
 import { ChatPeekEntryRow, ChatPeekInlinePanel } from '@/components/plans/PlanChatPreview'
 import { ChatWindowAction, PlanChatWindowBody } from '@/components/plans/PlanChatWindow'
+import {
+  JoinButtonLabel,
+  joinStateColors,
+  joinStateLabel,
+} from '@/components/plans/JoinButtonLabel'
 import { getActivityMeta } from '@/constants/activityMeta'
+import { EASE_OUT, PRESS_IN_MS, PRESS_OUT_MS, PRESS_SCALE, SWAP_FADE_MS, STATE_SWAP_MS, EASE_OUT_CSS } from '@/constants/motion'
 import { strings } from '@/constants/strings'
 import { HELD_DETAIL_CHAT_MESSAGES, PLAN_PEEK_HOLD_MS } from '@/lib/env_reader'
 import { refreshAfterBlockChange, type ReportTarget } from '@/lib/moderation/api'
 import { getPlanGradientTokens } from '@/lib/plans/gradientTokens'
+import { getJoinState, isJoinStateDisabled } from '@/lib/plans/joinState'
 import { usePlanModalMessagePreview } from '@/lib/plans/usePlanMessagePreview'
 import { avatarColorsForId } from '@/lib/utils/avatar'
 import { Plan } from '@/types'
@@ -26,8 +34,10 @@ import {
   View,
 } from 'react-native'
 import Animated, {
-  Easing,
+  FadeIn,
+  FadeOut,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated'
@@ -35,6 +45,11 @@ import { scheduleOnRN } from 'react-native-worklets'
 
 const ENTER_MS = 200
 const EXIT_MS = 160
+/** The window grows from this scale on open and shrinks back to it on close (never from 0). */
+const CARD_START_SCALE = 0.94
+/** Detail ↔ chat inside the window: a short crossfade instead of a jump. */
+const SWAP_FADE_IN = FadeIn.duration(SWAP_FADE_MS).easing(EASE_OUT)
+const SWAP_FADE_OUT = FadeOut.duration(PRESS_OUT_MS).easing(EASE_OUT)
 const BACKDROP = Colors.overlay.backdrop
 
 export type PlanDetailModalHandle = {
@@ -48,7 +63,10 @@ type PlanDetailModalProps = {
   visible: boolean
   plan: Plan
   onClose: () => void
+  /** "voy" sends a request; "chat" opens the chat. */
   onJoin: (id: string) => void
+  /** Shown in the … menu while a request is pending. */
+  onCancelRequest?: (id: string) => void
   presentation?: 'modal' | 'hosted'
   interactive?: boolean
   /** Which view the window opens on. Tapping the card's chat panel opens straight on 'chat'. */
@@ -62,6 +80,7 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
       plan,
       onClose,
       onJoin,
+      onCancelRequest,
       presentation = 'modal',
       interactive = true,
       initialView = 'detail',
@@ -99,7 +118,8 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
             },
           ]
 
-    const [joined, setJoined] = useState(plan.user_joined)
+    /** Optimistic own status: the button changes the moment you tap, before the feed refetches. */
+    const [ownStatus, setOwnStatus] = useState(plan.user_status)
     const [menuOpen, setMenuOpen] = useState(false)
     const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null)
     const [profileUserId, setProfileUserId] = useState<string | null>(null)
@@ -110,23 +130,34 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
     const [holdingChat, setHoldingChat] = useState(false)
     const showMoreMenu = interactive && !plan.user_is_host && view === 'detail'
 
-    const isMember = joined || plan.user_is_host
-    const chatAction: ChatWindowAction | null = isMember
-      ? null
-      : plan.spots_left <= 0
-        ? 'full'
-        : 'join'
+    const joinState = getJoinState({
+      ...plan,
+      user_status: ownStatus,
+      user_joined: ownStatus === 'approved',
+    })
+    const joinDisabled = isJoinStateDisabled(joinState)
+    const joinColors = joinStateColors(joinState)
+    const isMember = joinState === 'chat'
+    const chatAction: ChatWindowAction | null = joinState === 'chat' ? null : joinState
+    const canCancelRequest = joinState === 'pending' && !!onCancelRequest
     const chatMessages = chatPreview.failed ? null : chatPreview.messages
     const showChatEntry = !!chatMessages && chatMessages.length > 0
     const closingRef = useRef(false)
 
+    const reducedMotion = useReducedMotion()
+    /** With "Reduce motion" on, the window only fades: no scale. */
+    const startScale = reducedMotion ? 1 : CARD_START_SCALE
     const backdropOpacity = useSharedValue(0)
     const cardOpacity = useSharedValue(0)
-    const cardScale = useSharedValue(0.94)
+    const cardScale = useSharedValue(startScale)
+    const rowScale = useSharedValue(1)
+    const rowPressStyle = useAnimatedStyle(() => ({
+      transform: [{ scale: rowScale.value }],
+    }))
 
     useEffect(() => {
-      setJoined(plan.user_joined)
-    }, [plan.user_joined])
+      setOwnStatus(plan.user_status)
+    }, [plan.user_status])
 
     useEffect(() => {
       if (!visible) return
@@ -140,14 +171,11 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
       closingRef.current = false
       backdropOpacity.value = 0
       cardOpacity.value = 0
-      cardScale.value = 0.94
-      backdropOpacity.value = withTiming(1, { duration: ENTER_MS })
-      cardOpacity.value = withTiming(1, { duration: ENTER_MS })
-      cardScale.value = withTiming(1, {
-        duration: ENTER_MS,
-        easing: Easing.out(Easing.cubic),
-      })
-    }, [visible, backdropOpacity, cardOpacity, cardScale])
+      cardScale.value = startScale
+      backdropOpacity.value = withTiming(1, { duration: ENTER_MS, easing: EASE_OUT })
+      cardOpacity.value = withTiming(1, { duration: ENTER_MS, easing: EASE_OUT })
+      cardScale.value = withTiming(1, { duration: ENTER_MS, easing: EASE_OUT })
+    }, [visible, backdropOpacity, cardOpacity, cardScale, startScale])
 
     const backdropStyle = useAnimatedStyle(() => ({
       opacity: backdropOpacity.value,
@@ -162,11 +190,11 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
       if (closingRef.current) return
       closingRef.current = true
       setMenuOpen(false)
-      backdropOpacity.value = withTiming(0, { duration: EXIT_MS })
-      cardOpacity.value = withTiming(0, { duration: EXIT_MS })
+      backdropOpacity.value = withTiming(0, { duration: EXIT_MS, easing: EASE_OUT })
+      cardOpacity.value = withTiming(0, { duration: EXIT_MS, easing: EASE_OUT })
       cardScale.value = withTiming(
-        0.94,
-        { duration: EXIT_MS, easing: Easing.in(Easing.cubic) },
+        startScale,
+        { duration: EXIT_MS, easing: EASE_OUT },
         finished => {
           if (finished) scheduleOnRN(handleClosed)
         },
@@ -200,15 +228,29 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
     }
 
     function handleJoinPress() {
-      if (joined) return
-      setJoined(true)
+      if (joinDisabled) return
+      if (joinState === 'chat') {
+        onJoin(plan.id)
+        dismiss()
+        return
+      }
+      if (joinState === 'pending') {
+        openChatFromDetail()
+        return
+      }
+      // voy: the window stays open and the button answers "pendiente" in place.
+      setOwnStatus('requested')
       onJoin(plan.id)
-      dismiss()
     }
 
     function handleChatAction() {
       if (chatAction !== 'join') return
       handleJoinPress()
+    }
+
+    function handleCancelRequest() {
+      setOwnStatus(null)
+      onCancelRequest?.(plan.id)
     }
 
     function openChatFromDetail() {
@@ -228,6 +270,16 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
 
     function endChatHold() {
       setHoldingChat(false)
+    }
+
+    function rowPressIn() {
+      if (reducedMotion) return
+      rowScale.value = withTiming(PRESS_SCALE, { duration: PRESS_IN_MS, easing: EASE_OUT })
+    }
+
+    function rowPressOut() {
+      endChatHold()
+      rowScale.value = withTiming(1, { duration: PRESS_OUT_MS, easing: EASE_OUT })
     }
 
     const chatBody = (bodyInteractive: boolean, onBack?: () => void) => (
@@ -286,20 +338,19 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
           ) : null}
 
           {showMoreMenu ? (
-            <Pressable
+            <MoreButton
               onPress={() => setMenuOpen(open => !open)}
-              hitSlop={10}
-              accessibilityRole="button"
               accessibilityLabel={strings.moderation.moreActions}
-              className="absolute right-12 top-3.5 z-10 h-8 w-8 items-center justify-center rounded-full"
-            >
-              <Ionicons name="ellipsis-horizontal" size={20} color={Colors.black[400]} />
-            </Pressable>
+              className="absolute right-12 top-3.5 z-10"
+            />
           ) : null}
 
           {view === 'chat' ? (
-            chatBody(interactive, chatFromDetail && interactive ? backToDetail : undefined)
+            <Animated.View key="chat" entering={SWAP_FADE_IN} style={styles.swap}>
+              {chatBody(interactive, chatFromDetail && interactive ? backToDetail : undefined)}
+            </Animated.View>
           ) : (
+            <Animated.View key="detail" entering={SWAP_FADE_IN} style={styles.swap}>
             <ScrollView
               bounces={false}
               scrollEnabled={interactive}
@@ -357,12 +408,15 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
                   className="mt-4"
                   onPress={openChatFromDetail}
                   onLongPress={startChatHold}
-                  onPressOut={endChatHold}
+                  onPressIn={rowPressIn}
+                  onPressOut={rowPressOut}
                   delayLongPress={PLAN_PEEK_HOLD_MS}
                   accessibilityRole="button"
                   accessibilityLabel={strings.plansFeed.chatPeekOpenA11y}
                 >
-                  <ChatPeekEntryRow tokens={gradientTokens} messages={chatMessages ?? []} />
+                  <Animated.View style={rowPressStyle}>
+                    <ChatPeekEntryRow tokens={gradientTokens} messages={chatMessages ?? []} />
+                  </Animated.View>
                 </Pressable>
               ) : null}
 
@@ -405,35 +459,45 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
 
               {interactive ? (
                 <Pressable
-                  className="mt-5 items-center rounded-full border py-3"
-                  style={{
-                    backgroundColor: joined ? Colors.white : Colors.buttons.orange,
-                    borderColor: joined ? Colors.neutral.border : Colors.buttons.orange,
-                  }}
+                  className="mt-5"
                   onPress={handleJoinPress}
-                  disabled={joined}
+                  disabled={joinDisabled}
                   accessibilityRole="button"
-                  accessibilityState={{ disabled: joined }}
+                  accessibilityLabel={joinStateLabel(joinState)}
+                  accessibilityState={{ disabled: joinDisabled }}
+                  style={({ pressed }) => ({
+                    transform: [{ scale: pressed && !joinDisabled ? PRESS_SCALE : 1 }],
+                  })}
                 >
-                  <Text
-                    className="text-body font-bold"
-                    style={{ color: joined ? Colors.neutral.hint : Colors.black[100] }}
+                  <Animated.View
+                    className="items-center rounded-full border py-3"
+                    style={{
+                      // Background and border ease between states on the UI thread (Reanimated CSS transition).
+                      transitionProperty: ['backgroundColor', 'borderColor'],
+                      transitionDuration: `${STATE_SWAP_MS}ms`,
+                      transitionTimingFunction: EASE_OUT_CSS,
+                      backgroundColor: joinColors.background,
+                      borderColor: joinColors.border,
+                    }}
                   >
-                    {strings.plansFeed.joinCta}
-                  </Text>
+                    <JoinButtonLabel state={joinState} className="text-body font-bold" />
+                  </Animated.View>
                 </Pressable>
               ) : null}
             </ScrollView>
+            </Animated.View>
           )}
 
           {holdingChat && view === 'detail' ? (
-            <View
+            <Animated.View
+              entering={SWAP_FADE_IN}
+              exiting={SWAP_FADE_OUT}
               pointerEvents="none"
               className="absolute inset-0 z-20"
               style={{ experimental_backgroundImage: gradientTokens.panelGradient }}
             >
               {chatBody(false)}
-            </View>
+            </Animated.View>
           ) : null}
 
           <DropdownMenu
@@ -441,6 +505,17 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
             onClose={() => setMenuOpen(false)}
             positionClassName="right-3.5 top-12"
             items={[
+              ...(canCancelRequest
+                ? [
+                    {
+                      key: 'cancel-request',
+                      label: strings.plansFeed.cancelRequest,
+                      icon: 'close-circle-outline' as const,
+                      destructive: true,
+                      onPress: handleCancelRequest,
+                    },
+                  ]
+                : []),
               {
                 key: 'host',
                 label: strings.moderation.viewHostProfile,
@@ -503,6 +578,10 @@ const styles = StyleSheet.create({
   host: {
     zIndex: 100,
     elevation: 100,
+  },
+  // Detail and chat swap inside the window; this lets either one shrink to the window's max height.
+  swap: {
+    flexShrink: 1,
   },
   card: {
     elevation: 12,

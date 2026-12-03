@@ -17,7 +17,7 @@ import { formatPhone } from '@/lib/utils/phone'
 import { Image } from 'expo-image'
 import { useRouter } from 'expo-router'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Linking, ScrollView, Text, TouchableOpacity, View } from 'react-native'
+import { ActivityIndicator, Linking, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native'
 
 type SettingsData = OwnBasics & {
   id: string
@@ -255,14 +255,6 @@ export default function SettingsScreen() {
         <View className="px-5">
           <MailErrorBubble message={mailError} />
         </View>
-        <SettingsRow
-          icon="trash-outline"
-          label={strings.settings.deleteAccount}
-          tone="danger"
-          trailing="none"
-          onPress={() => router.push('/settings/delete-account' as never)}
-        />
-
         <SettingsSection>
           <SettingsRow
             icon="log-out-outline"
@@ -270,6 +262,17 @@ export default function SettingsScreen() {
             trailing="none"
             onPress={() => setLogoutVisible(true)}
           />
+        </SettingsSection>
+
+        {/* Used once in an account's life: last and quiet. The red warning lives on the confirm screen. */}
+        <SettingsSection>
+          <Pressable
+            onPress={() => router.push('/settings/delete-account' as never)}
+            accessibilityRole="button"
+            className="px-5 py-3"
+          >
+            <Text className="text-caption text-black-400">{strings.settings.deleteAccount}</Text>
+          </Pressable>
         </SettingsSection>
       </ScrollView>
     )

@@ -16,7 +16,14 @@ import {
   type ProfileWithStats,
 } from '@/lib/profiles/api'
 import { fetchLikedPlans } from '@/lib/plans/api'
-import { joinPlan, markPlanJoined } from '@/lib/plans/lifecycle'
+import { noticeCancelFailed, noticeRequestFailed, noticeRequestSent } from '@/lib/plans/joinFeedback'
+import { getJoinState } from '@/lib/plans/joinState'
+import {
+  cancelJoinRequest,
+  markPlanRequestCancelled,
+  markPlanRequested,
+  requestToJoin,
+} from '@/lib/plans/lifecycle'
 import { subscribePlansChanged } from '@/lib/plans/plansEvents'
 import { supabase } from '@/lib/supabase'
 import type { Plan } from '@/types'
@@ -120,25 +127,47 @@ export default function ProfileScreen() {
     setDetailVisible(true)
   }
 
+  function patchLikedPlan(planId: string, next: Plan) {
+    setLikedPlans(prev => prev.map(plan => (plan.id === planId ? next : plan)))
+    setDetailPlan(prev => (prev?.id === planId ? next : prev))
+  }
+
+  /** Same rules as the feed: "voy" sends a request, "chat" opens the chat (NOS-64). */
   async function handleJoinLikedPlan(planId: string) {
     const current = likedPlans.find(plan => plan.id === planId)
     if (!current) return
-    if (current.user_joined) {
+
+    const state = getJoinState(current)
+    if (state === 'chat') {
       handlePlanPress(planId)
       return
     }
+    if (state !== 'join') return
 
-    const joined = markPlanJoined(current)
-    setLikedPlans(prev => prev.map(plan => (plan.id === planId ? joined : plan)))
-    setDetailPlan(prev => (prev?.id === planId ? joined : prev))
+    patchLikedPlan(planId, markPlanRequested(current))
     try {
-      await joinPlan(planId)
+      await requestToJoin(planId)
       void fetchChatList().catch(() => {})
-      handlePlanPress(planId)
+      noticeRequestSent(current.host_name)
     } catch (err) {
-      console.error('[profile] join liked plan', err)
-      setLikedPlans(prev => prev.map(plan => (plan.id === planId ? current : plan)))
-      setDetailPlan(prev => (prev?.id === planId ? current : prev))
+      console.error('[profile] request liked plan', err)
+      patchLikedPlan(planId, current)
+      noticeRequestFailed(err)
+    }
+  }
+
+  async function handleCancelLikedRequest(planId: string) {
+    const current = likedPlans.find(plan => plan.id === planId)
+    if (!current) return
+
+    patchLikedPlan(planId, markPlanRequestCancelled(current))
+    try {
+      await cancelJoinRequest(planId)
+      void fetchChatList().catch(() => {})
+    } catch (err) {
+      console.error('[profile] cancel request', err)
+      patchLikedPlan(planId, current)
+      noticeCancelFailed()
     }
   }
 
@@ -217,6 +246,7 @@ export default function ProfileScreen() {
           plan={detailPlan}
           onClose={() => setDetailVisible(false)}
           onJoin={id => void handleJoinLikedPlan(id)}
+          onCancelRequest={id => void handleCancelLikedRequest(id)}
         />
       ) : null}
     </TabScreen>

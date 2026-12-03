@@ -1,19 +1,30 @@
 import { Colors } from '@/assets/constants/Colors'
+import {
+  JoinButtonLabel,
+  joinStateColors,
+  joinStateLabel,
+} from '@/components/plans/JoinButtonLabel'
 import { ChatPreviewBubble } from '@/components/plans/PlanChatPreview'
+import { STATE_SWAP_MS, EASE_OUT_CSS } from '@/constants/motion'
 import { strings } from '@/constants/strings'
 import { PlanGradientTokens } from '@/lib/plans/gradientTokens'
+import { JoinState } from '@/lib/plans/joinState'
 import { PlanMessagePreview } from '@/types'
 import { Ionicons } from '@expo/vector-icons'
 import React, { useRef } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import Animated from 'react-native-reanimated'
 
 /** Opacity of the oldest bubbles for non-members, oldest first: the chat "fades out" upwards. */
 const OLDER_FADE = [0.35, 0.65]
 /** Only fade when there are more messages than the faded ones. */
 const FADE_MIN_MESSAGES = OLDER_FADE.length + 1
 
-/** Bottom button of the floating chat. Members get none. */
-export type ChatWindowAction = 'join' | 'full'
+/**
+ * Bottom button of the floating chat, same states as the plan's main button. Members get none.
+ * Only "voy" does something here; pendiente / lleno / no se pudo just say where things stand.
+ */
+export type ChatWindowAction = Exclude<JoinState, 'chat'>
 
 type Props = {
   title: string
@@ -51,8 +62,8 @@ export function PlanChatWindowBody({
   const scrollRef = useRef<ScrollView>(null)
   const fadeOlder = !isMember && (messages?.length ?? 0) >= FADE_MIN_MESSAGES
 
-  const actionLabel = action === 'full' ? strings.plansFeed.spotsFull : strings.plansFeed.joinCta
-  const actionDisabled = action === 'full'
+  const actionDisabled = action !== 'join'
+  const actionColors = action ? joinStateColors(action) : null
 
   return (
     <>
@@ -107,25 +118,29 @@ export function PlanChatWindowBody({
         )}
       </ScrollView>
 
-      {interactive && action ? (
+      {interactive && action && actionColors ? (
         <View className="px-5 pb-5">
           <Pressable
-            className="items-center rounded-full border py-3"
-            style={{
-              backgroundColor: actionDisabled ? Colors.white : Colors.buttons.orange,
-              borderColor: actionDisabled ? Colors.neutral.border : Colors.buttons.orange,
-            }}
             onPress={onAction}
             disabled={actionDisabled}
             accessibilityRole="button"
+            accessibilityLabel={joinStateLabel(action)}
             accessibilityState={{ disabled: actionDisabled }}
+            style={({ pressed }) => ({ transform: [{ scale: pressed && !actionDisabled ? 0.97 : 1 }] })}
           >
-            <Text
-              className="text-body font-bold"
-              style={{ color: actionDisabled ? Colors.neutral.hint : Colors.black[100] }}
+            <Animated.View
+              className="items-center rounded-full border py-3"
+              style={{
+                // Background and border ease between states on the UI thread (Reanimated CSS transition).
+                transitionProperty: ['backgroundColor', 'borderColor'],
+                transitionDuration: `${STATE_SWAP_MS}ms`,
+                transitionTimingFunction: EASE_OUT_CSS,
+                backgroundColor: actionColors.background,
+                borderColor: actionColors.border,
+              }}
             >
-              {actionLabel}
-            </Text>
+              <JoinButtonLabel state={action} className="text-body font-bold" />
+            </Animated.View>
           </Pressable>
         </View>
       ) : null}

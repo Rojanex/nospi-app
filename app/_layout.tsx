@@ -1,6 +1,7 @@
 import { Colors } from '@/assets/constants/Colors'
 import 'react-native-gesture-handler'
 import SplashAnimation from '@/components/SplashAnimation'
+import { NoticeHost } from '@/components/ui/NoticeHost'
 import {
   clearChatListCache,
   clearMessagesCache,
@@ -156,6 +157,7 @@ export default function RootLayout() {
       {/* Light-only app: dark status bar content everywhere (switch to "auto" with dark mode, NOS-75) */}
       <StatusBar style={showSplash ? 'light': 'dark'} />
       {content}
+      <NoticeHost />
     </GestureHandlerRootView>
   )
 }

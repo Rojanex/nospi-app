@@ -34,18 +34,32 @@ export async function deletePlan(planId: string): Promise<void> {
   }
 }
 
-/** Optimistic local copy of a plan after the current user joins it. */
-export function markPlanJoined(plan: Plan): Plan {
-  if (plan.user_joined) return plan
-  return {
-    ...plan,
-    user_joined: true,
-    extra_attendees: plan.extra_attendees + 1,
-    spots_left: Math.max(0, plan.spots_left - 1),
+/** Optimistic local copy after asking to join: the request doesn't take a spot. */
+export function markPlanRequested(plan: Plan): Plan {
+  if (plan.user_status) return plan
+  return { ...plan, user_status: 'requested' }
+}
+
+/** Optimistic local copy after cancelling a request. */
+export function markPlanRequestCancelled(plan: Plan): Plan {
+  if (plan.user_status !== 'requested') return plan
+  return { ...plan, user_status: null }
+}
+
+/** The plan filled up (or was full already); the database rejected the request or approval. */
+export class PlanFullError extends Error {
+  constructor() {
+    super('plan_full')
+    this.name = 'PlanFullError'
   }
 }
 
-export async function joinPlan(planId: string): Promise<void> {
+function isPlanFullError(error: { message?: string } | null): boolean {
+  return !!error?.message?.includes('plan_full')
+}
+
+/** Asks to join (NOS-64). The row starts as 'requested'; the host answers it. */
+export async function requestToJoin(planId: string): Promise<void> {
   const userId = await requireUserId()
 
   const { error } = await supabase.from('plan_members').insert({
@@ -54,16 +68,65 @@ export async function joinPlan(planId: string): Promise<void> {
     role: 'member',
   })
 
-  if (error && error.code !== '23505') { // 23505 is the code for unique constraint violation
-    console.error('[joinPlan]', error)
+  // 23505: the row already exists (double tap, or already asked).
+  if (error && error.code !== '23505') {
+    if (isPlanFullError(error)) throw new PlanFullError()
+    console.error('[requestToJoin]', error)
     throw error
   }
 
-  try {
-    const displayName = await getCurrentDisplayName(userId)
-    await insertSystemMessage(planId, strings.systemMessages.joinedPlanSystem({ name: displayName }))
-  } catch (err) {
-    console.error('[joinPlan] system message', err)
+  notifyPlansChanged()
+}
+
+/** Withdraws a pending request (deletes your own 'requested' row). */
+export async function cancelJoinRequest(planId: string): Promise<void> {
+  const userId = await requireUserId()
+
+  const { error } = await supabase
+    .from('plan_members')
+    .delete()
+    .eq('plan_id', planId)
+    .eq('user_id', userId)
+    .eq('status', 'requested')
+
+  if (error) {
+    console.error('[cancelJoinRequest]', error)
+    throw error
+  }
+
+  notifyPlansChanged()
+}
+
+export type JoinRequestAnswer = 'approved' | 'declined' | 'requested'
+
+/**
+ * Host only. 'approved' and 'declined' answer a request; 'requested' undoes a decline.
+ * On approval the host's app writes the "se unió al plan" message (text lives in strings.ts).
+ */
+export async function answerJoinRequest(
+  planId: string,
+  userId: string,
+  answer: JoinRequestAnswer,
+  displayName: string,
+): Promise<void> {
+  const { error } = await supabase.rpc('set_join_request_status', {
+    p_plan_id: planId,
+    p_user_id: userId,
+    p_status: answer,
+  })
+
+  if (error) {
+    if (isPlanFullError(error)) throw new PlanFullError()
+    console.error('[answerJoinRequest]', error)
+    throw error
+  }
+
+  if (answer === 'approved') {
+    try {
+      await insertSystemMessage(planId, strings.systemMessages.joinedPlanSystem({ name: displayName }))
+    } catch (err) {
+      console.error('[answerJoinRequest] system message', err)
+    }
   }
 
   notifyPlansChanged()

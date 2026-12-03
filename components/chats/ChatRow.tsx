@@ -1,4 +1,5 @@
 import { Colors } from '@/assets/constants/Colors'
+import { stateSwapEnter } from '@/constants/motion'
 import { ACTIVITY_META } from '@/constants/activityMeta'
 import { isChatArchived, isPlanActive, isPlanExpired } from '@/constants/planStatus'
 import { strings } from '@/constants/strings'
@@ -10,6 +11,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated'
@@ -33,6 +35,8 @@ type ChatRowProps = {
   onLeave: () => void
   onArchive: () => void
   onUnarchive: () => void
+  /** Swipe action while the request is pending. */
+  onCancelRequest?: () => void
 }
 
 export function ChatRow({
@@ -43,13 +47,48 @@ export function ChatRow({
   onLeave,
   onArchive,
   onUnarchive,
+  onCancelRequest,
 }: ChatRowProps) {
   const meta = ACTIVITY_META[item.activityType]
   const expired = isPlanExpired(item.status)
-  const cardBg = expired ? Colors.neutral.gray : meta.surface
-  const circleBg = expired ? Colors.neutral.tinted : meta.surfaceStrong
+  const pending = item.membership === 'requested'
+  const declined = item.membership === 'declined'
+  // Pending and declined rows are locked: same muted look as a finished plan.
+  const locked = expired || pending || declined
+  const reducedMotion = useReducedMotion()
+  const mountedRef = useRef(false)
+  useEffect(() => {
+    mountedRef.current = true
+  }, [])
+  // When a request is answered, the subtitle crossfades instead of jumping (not on first render).
+  const subtitleEntering = mountedRef.current && !reducedMotion ? stateSwapEnter : undefined
+  const previewText = pending
+    ? strings.losMios.requestPendingPreview
+    : declined
+      ? strings.losMios.requestDeclinedPreview
+      : item.previewText
+  const cardBg = locked ? Colors.neutral.gray : meta.surface
+  const circleBg = locked ? Colors.neutral.tinted : meta.surfaceStrong
 
-  const swipeAction: SwipeAction = isPlanActive(item.status)
+  const swipeAction: SwipeAction = pending
+    ? {
+        label: strings.losMios.cancelRequestAction,
+        backgroundColor: Colors.buttons.brown,
+        onPress: onCancelRequest ?? (() => {}),
+      }
+    : declined
+      ? isChatArchived(item)
+        ? {
+            label: strings.losMios.unarchiveAction,
+            backgroundColor: Colors.neutral.body,
+            onPress: onUnarchive,
+          }
+        : {
+            label: strings.losMios.archiveAction,
+            backgroundColor: Colors.tone.orangeDark,
+            onPress: onArchive,
+          }
+      : isPlanActive(item.status)
     ? {
         label: strings.losMios.leaveAction,
         backgroundColor: Colors.buttons.brown,
@@ -81,9 +120,9 @@ export function ChatRow({
         <View className="flex-row items-start gap-3">
           <View
             className="h-11 w-11 items-center justify-center rounded-full"
-            style={{ backgroundColor: circleBg, opacity: expired ? 0.55 : 1 }}
+            style={{ backgroundColor: circleBg, opacity: locked ? 0.55 : 1 }}
           >
-            <Text className="text-[22px]" style={{ opacity: expired ? 0.7 : 1 }}>
+            <Text className="text-[22px]" style={{ opacity: locked ? 0.7 : 1 }}>
               {meta.emoji}
             </Text>
           </View>
@@ -94,16 +133,31 @@ export function ChatRow({
                 {item.title}
               </Text>
               <View className="flex-row items-center gap-1 pt-0.5">
-                {expired ? (
+                {locked ? (
                   <Ionicons name="lock-closed" size={10} color={Colors.ink[40]} />
                 ) : null}
-                <Text className="text-caption text-ink-40">{item.timeLabel}</Text>
+                {pending || declined ? null : (
+                  <Text className="text-caption text-ink-40">{item.timeLabel}</Text>
+                )}
               </View>
             </View>
             <View className="mt-0.5 flex-row items-center gap-2">
-              <Text className="min-w-0 flex-1 text-body text-ink-60" numberOfLines={1}>
-                {item.previewText}
-              </Text>
+              <Animated.Text
+                key={item.membership}
+                entering={subtitleEntering}
+                className={`min-w-0 flex-1 text-body ${declined ? 'text-ink-40' : 'text-ink-60'}`}
+                numberOfLines={1}
+              >
+                {previewText}
+              </Animated.Text>
+              {item.isHost && item.pendingRequests > 0 && isPlanActive(item.status) ? (
+                <View
+                  className="h-5 min-w-[20px] shrink-0 items-center justify-center rounded-full bg-buttons-orange px-1.5"
+                  accessibilityLabel={strings.losMios.requestsTabA11y(item.pendingRequests)}
+                >
+                  <Text className="text-label font-bold text-black-100">{item.pendingRequests}</Text>
+                </View>
+              ) : null}
               {item.isHost ? (
                 <View className="shrink-0 rounded-full bg-tone-orangeDark px-2.5 py-1">
                   <Text className="text-label font-bold text-white">

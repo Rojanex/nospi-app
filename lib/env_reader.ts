@@ -144,3 +144,21 @@ export const HELD_DETAIL_CHAT_MESSAGES = readEnvInt(
   process.env.EXPO_PUBLIC_HELD_DETAIL_CHAT_MESSAGES,
   3,
 )
+
+// Join requests (NOS-64). How long floating notices stay, how long "deshacer" is offered after
+// declining a request, and how long the first-time chat heads-up stays.
+export const NOTICE_DURATION_MS = readEnvInt(
+  'EXPO_PUBLIC_NOTICE_DURATION_MS',
+  process.env.EXPO_PUBLIC_NOTICE_DURATION_MS,
+  4000,
+)
+export const DECLINE_UNDO_MS = readEnvInt(
+  'EXPO_PUBLIC_DECLINE_UNDO_MS',
+  process.env.EXPO_PUBLIC_DECLINE_UNDO_MS,
+  8000,
+)
+export const CHAT_HEADS_UP_MS = readEnvInt(
+  'EXPO_PUBLIC_CHAT_HEADS_UP_MS',
+  process.env.EXPO_PUBLIC_CHAT_HEADS_UP_MS,
+  6000,
+)

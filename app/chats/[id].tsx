@@ -7,18 +7,23 @@ import {
 import { ChatThreadHeader } from '@/components/chats/ChatThreadHeader'
 import { MessageBubble, isSameMessageGroup } from '@/components/chats/MessageBubble'
 import { ParticipantsSheet } from '@/components/chats/ParticipantsSheet'
+import { RequestsSheet } from '@/components/chats/RequestsSheet'
 import { BlockSheet, type BlockSheetTarget } from '@/components/moderation/BlockSheet'
 import { ReportSheet } from '@/components/moderation/ReportSheet'
 import { TabScreen } from '@/components/layout/TabScreen'
-import { isPlanExpired } from '@/constants/planStatus'
+import { EASE_OUT, STATE_SWAP_MS, stateSwapEnter } from '@/constants/motion'
+import { isPlanActive, isPlanExpired } from '@/constants/planStatus'
 import { strings } from '@/constants/strings'
 import {
   asActivityType,
+  fetchJoinRequests,
   fetchMessagesPage,
   fetchParticipantProfile,
   fetchParticipants,
+  fetchPlanMaxSpots,
   fetchPlanMeta,
   getMessagesCacheMeta,
+  type JoinRequest,
   mapPlanStatusToUi,
   mapRealtimeMessageToChatMessage,
   removeMember,
@@ -28,7 +33,12 @@ import {
   subscribeToThreadParticipants,
 } from '@/lib/chats/api'
 import type { ReportTarget } from '@/lib/moderation/api'
-import { deletePlan, leavePlan } from '@/lib/plans/lifecycle'
+import { CHAT_HEADS_UP_MS } from '@/lib/env_reader'
+import { claimOneTimeHint } from '@/lib/hints/oneTimeHint'
+import { answerJoinRequest, deletePlan, leavePlan, PlanFullError } from '@/lib/plans/lifecycle'
+import { showNotice } from '@/lib/ui/notice'
+import * as Haptics from 'expo-haptics'
+import Animated, { FadeOut, useReducedMotion } from 'react-native-reanimated'
 import { notifyPlanDeleted } from '@/lib/plans/plansEvents'
 import { supabase } from '@/lib/supabase'
 import { avatarColorsForId, initialsFromName } from '@/lib/utils/avatar'
@@ -112,6 +122,14 @@ export default function ChatThread() {
   const hasMoreOlderRef = useRef(hasMoreOlder)
   hasMoreOlderRef.current = hasMoreOlder
   const currentUserIdRef = useRef<string | null>(null)
+  /** Approved participants already on screen, so a repeated 'joined' event doesn't refetch them. */
+  const participantIdsRef = useRef(new Set<string>())
+  /** Host: refetch the pending requests when a request is created, cancelled or answered. */
+  const requestsChangedRef = useRef<() => void>(() => {})
+  const [joinRequests, setJoinRequests] = useState<JoinRequest[]>([])
+  const [maxSpots, setMaxSpots] = useState<number | null>(null)
+  const [requestsVisible, setRequestsVisible] = useState(false)
+  const reducedMotion = useReducedMotion()
 
   const isNearBottomRef = useRef(true)
   const loadedOlderRef = useRef(false)
@@ -176,6 +194,8 @@ export default function ChatThread() {
             ? {
                 ...current,
                 isHost: self ? self.role === 'host' : current.isHost,
+                // The list may be stale (e.g. still 'requested' right after approval).
+                membership: self ? 'approved' : current.membership,
               }
             : current,
         )
@@ -215,6 +235,8 @@ export default function ChatThread() {
           isHost: self?.role === 'host',
           status: mapPlanStatusToUi(planMeta.status),
           archivedAt: null,
+          membership: self ? 'approved' : 'requested',
+          pendingRequests: 0,
         })
         setMessages(current => {
           const updated =
@@ -345,6 +367,41 @@ export default function ChatThread() {
   }, [id])
 
   useEffect(() => {
+    participantIdsRef.current = new Set(participants.map(p => p.id))
+  }, [participants])
+
+  const isHostOfActivePlan = !!chat?.isHost && !!chat && isPlanActive(chat.status)
+
+  // Host: pending requests (NOS-64), refetched whenever a request changes.
+  const loadRequests = useCallback(async () => {
+    if (!id || !isHostOfActivePlan) {
+      setJoinRequests([])
+      return
+    }
+    try {
+      const [requests, spots] = await Promise.all([fetchJoinRequests(id), fetchPlanMaxSpots(id)])
+      setJoinRequests(requests)
+      setMaxSpots(spots)
+    } catch (err) {
+      console.error('[chat-thread] requests', err)
+    }
+  }, [id, isHostOfActivePlan])
+
+  useEffect(() => {
+    requestsChangedRef.current = () => void loadRequests()
+    void loadRequests()
+  }, [loadRequests])
+
+  // First time ever in a real chat (members and host): it's open to peeks, say so once.
+  const inChat = !!chat && chat.membership === 'approved' && isPlanActive(chat.status)
+  useEffect(() => {
+    if (!inChat) return
+    void claimOneTimeHint('chat_heads_up').then(first => {
+      if (first) showNotice(strings.losMios.chatHeadsUp, CHAT_HEADS_UP_MS)
+    })
+  }, [inChat])
+
+  useEffect(() => {
     if (!id) return
 
     pendingParticipantActionsRef.current.clear()
@@ -354,17 +411,23 @@ export default function ChatThread() {
     channel = subscribeToThreadParticipants(id, event => {
       const { eventType, row } = event
 
+      if (eventType === 'requests') {
+        requestsChangedRef.current()
+        return
+      }
+
       if (pendingParticipantActionsRef.current.has(row.user_id)) {
         pendingParticipantActionsRef.current.delete(row.user_id)
         return
       }
 
-      if (eventType === 'DELETE') {
+      if (eventType === 'left') {
         setParticipants(current => current.filter(p => p.id !== row.user_id))
         return
       }
 
-      // INSERT
+      // joined: skip people already listed (archive/unarchive also sends this)
+      if (participantIdsRef.current.has(row.user_id)) return
       void (async () => {
         let participant: Participant
         try {
@@ -486,6 +549,25 @@ export default function ChatThread() {
     setParticipantsVisible(true)
   }
 
+  async function answerRequest(request: JoinRequest, answer: 'approved' | 'declined' | 'requested') {
+    if (!id) return
+    try {
+      await answerJoinRequest(id, request.userId, answer, request.name)
+      if (answer === 'approved') {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
+      }
+    } catch (err) {
+      if (err instanceof PlanFullError) {
+        // Someone else took the last spot: the sheet turns "Aprobar" off.
+        setMaxSpots(participants.length)
+      } else {
+        console.error('[chat-thread] answer request', err)
+        showNotice(strings.losMios.answerError)
+      }
+      throw err
+    }
+  }
+
   async function handleRemoveMember(memberId: string) {
     if (!id) return
     const participant = participants.find(p => p.id === memberId)
@@ -595,6 +677,34 @@ export default function ChatThread() {
       <View style={{ flex: 1 }}>
         {error ? (
           <Text className="px-4 pt-2 text-body text-ink-50">{error}</Text>
+        ) : null}
+
+        {isHostOfActivePlan && joinRequests.length > 0 ? (
+          <Animated.View
+            entering={reducedMotion ? undefined : stateSwapEnter}
+            exiting={reducedMotion ? undefined : FadeOut.duration(STATE_SWAP_MS).easing(EASE_OUT)}
+            className="px-4 pt-2"
+          >
+            <Pressable
+              onPress={() => {
+                Keyboard.dismiss()
+                setRequestsVisible(true)
+              }}
+              accessibilityRole="button"
+              className="flex-row items-center justify-between rounded-2xl px-4 py-3"
+              style={({ pressed }) => ({
+                backgroundColor: Colors.surface.orangeLight,
+                transform: [{ scale: pressed ? 0.98 : 1 }],
+              })}
+            >
+              <Text className="text-body font-semibold text-ink">
+                {strings.losMios.requestsBanner(joinRequests.length)}
+              </Text>
+              <Text className="text-body font-bold" style={{ color: Colors.tone.orangeInk }}>
+                {strings.losMios.requestsBannerCta}
+              </Text>
+            </Pressable>
+          </Animated.View>
         ) : null}
 
         {messagesLoading ? (
@@ -711,6 +821,17 @@ export default function ChatThread() {
         onLeave={handleLeave}
         onDeletePlan={handleDeletePlan}
         onBlockChange={handleBlockChange}
+      />
+
+      <RequestsSheet
+        visible={requestsVisible}
+        onClose={() => setRequestsVisible(false)}
+        title={chatItem.title}
+        requests={joinRequests}
+        spotsLeft={maxSpots === null ? null : maxSpots - participants.length}
+        onApprove={request => answerRequest(request, 'approved')}
+        onDecline={request => answerRequest(request, 'declined')}
+        onUndoDecline={request => answerRequest(request, 'requested')}
       />
 
       <MessageActionMenu

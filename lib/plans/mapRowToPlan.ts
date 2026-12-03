@@ -13,9 +13,12 @@ export function mapRowToPlan(
   hostProfile?: PlanRow['host'],
   likedPlanIds?: ReadonlySet<string> | null,
 ): Plan {
-  const memberCount = row.plan_members?.length ?? 0
+  const members = row.plan_members ?? []
+  const approved = members.filter(m => m.status === 'approved')
+  const memberCount = approved.length
+  const ownRow = members.find(m => m.user_id === currentUserId) ?? null
   const hostName = hostProfile?.display_name ?? strings.common.hostFallback
-  const attendees = (row.plan_members ?? []).map(m => {
+  const attendees = approved.map(m => {
     const name = m.profiles?.display_name?.trim() || strings.common.userFallback
     return {
       user_id: m.user_id,
@@ -40,7 +43,10 @@ export function mapRowToPlan(
     host_avatar_url: hostProfile?.avatar_url ?? null,
     host_is_founder: hostProfile?.is_founder ?? false,
     posted_ago: formatPostedAgo(row.created_at),
-    user_joined: (row.plan_members ?? []).some(m => m.user_id === currentUserId),
+    user_joined: ownRow?.status === 'approved',
+    user_status: ownRow?.status ?? null,
+    pending_requests:
+      row.created_by === currentUserId ? members.filter(m => m.status === 'requested').length : 0,
     user_is_host: row.created_by === currentUserId,
     like_count: row.like_count ?? 0,
     user_liked: likedPlanIds ? likedPlanIds.has(row.id) : null,

@@ -29,7 +29,6 @@ type PlansHeaderProps = {
   nextPlan: Plan | null
   activeFilter: FeedFilter
   onFilterChange: (filter: FeedFilter) => void
-  locationHint: string | null
   searchOpen: boolean
   searchText: string
   onToggleSearch: () => void
@@ -43,7 +42,6 @@ export function PlansHeader({
   nextPlan,
   activeFilter,
   onFilterChange,
-  locationHint,
   searchOpen,
   searchText,
   onToggleSearch,
@@ -161,12 +159,6 @@ export function PlansHeader({
           />
         </TouchableOpacity>
       </View>
-
-      {locationHint ? (
-        <Text className="mb-3 px-5 text-body font-semibold text-neutral-hint">
-          {locationHint}
-        </Text>
-      ) : null}
 
       {searchOpen ? (
         <View className="mb-4 px-5">

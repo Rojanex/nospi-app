@@ -14,7 +14,14 @@ import {
 import { resolveSystemContent, systemPayloadFromName } from '@/lib/chats/systemMessage'
 import { notifyPlansChanged } from '@/lib/plans/plansEvents'
 import { supabase } from '@/lib/supabase'
-import { ChatListItem, ChatMessage, Participant, PlanActivityType, PlanMetaRow } from '@/types'
+import {
+  ChatListItem,
+  ChatMessage,
+  MembershipStatus,
+  Participant,
+  PlanActivityType,
+  PlanMetaRow,
+} from '@/types'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 
 type DbPlanStatus = 'active' | 'expired' | 'completed'
@@ -40,6 +47,7 @@ type PlanEmbed = {
 type MembershipRow = {
   plan_id: string
   role: 'host' | 'member'
+  status: MembershipStatus
   archived_at: string | null
   plans: PlanEmbed | PlanEmbed[] | null
 }
@@ -242,10 +250,17 @@ export function subscribeToThreadMessages(
   return channel
 }
 
+/**
+ * 'joined': someone is now an approved member (inserted approved, or a request was approved).
+ * 'left': someone left, was removed, or stopped being approved.
+ * 'requests': a request was created, cancelled or answered (the host refetches the list).
+ */
 export type ThreadParticipantChange = {
-  eventType: 'INSERT' | 'DELETE'
+  eventType: 'joined' | 'left' | 'requests'
   row: { user_id: string; plan_id: string }
 }
+
+type MemberChangeRow = { user_id: string; plan_id: string; status?: MembershipStatus }
 
 export function subscribeToThreadParticipants(
   planId: string,
@@ -262,19 +277,24 @@ export function subscribeToThreadParticipants(
         filter: `plan_id=eq.${planId}`,
       },
       payload => {
-        // Archive/unarchive update archived_at; leave/remove are DELETE. Ignore UPDATE.
-        if (payload.eventType === 'UPDATE') return
-
-        if (payload.eventType === 'INSERT') {
-          const row = payload.new as { user_id: string; plan_id: string }
-          onParticipantChange({ eventType: 'INSERT', row })
+        if (payload.eventType === 'DELETE') {
+          // A cancelled request is also a DELETE: tell both sides; the screen ignores unknown ids.
+          const row = payload.old as MemberChangeRow
+          onParticipantChange({ eventType: 'left', row })
+          onParticipantChange({ eventType: 'requests', row })
           return
         }
 
-        if (payload.eventType === 'DELETE') {
-          const row = payload.old as { user_id: string; plan_id: string }
-          onParticipantChange({ eventType: 'DELETE', row })
+        const row = payload.new as MemberChangeRow
+        if (row.status === 'approved') {
+          // Also fires for archive/unarchive (archived_at); the screen skips people it already has.
+          onParticipantChange({ eventType: 'joined', row })
+          if (payload.eventType === 'UPDATE') onParticipantChange({ eventType: 'requests', row })
+          return
         }
+
+        onParticipantChange({ eventType: 'requests', row })
+        if (payload.eventType === 'UPDATE') onParticipantChange({ eventType: 'left', row })
       },
     )
     .subscribe()
@@ -290,6 +310,10 @@ let _cachedUserId: string | null = null
 
 export function setCachedUserId(id: string | null): void {
   _cachedUserId = id
+}
+
+export function getCachedUserId(): string | null {
+  return _cachedUserId
 }
 
 export function clearUserIdCache(): void {
@@ -314,8 +338,63 @@ export function getChatListCache(): ChatListItem[] | null {
   return _chatListCache.data
 }
 
+type ChatListListener = (data: ChatListItem[]) => void
+const chatListListeners = new Set<ChatListListener>()
+
+/** Called every time the chat list is stored (the Chats tab badge listens to this). */
+export function subscribeChatList(listener: ChatListListener): () => void {
+  chatListListeners.add(listener)
+  return () => {
+    chatListListeners.delete(listener)
+  }
+}
+
 export function setChatListCache(data: ChatListItem[]): void {
   _chatListCache = { data, fetchedAt: Date.now() }
+  chatListListeners.forEach(listener => listener(data))
+}
+
+/** Pending requests on the host's active plans (Chats tab badge). */
+export function countPendingRequests(chats: ChatListItem[]): number {
+  return chats.reduce(
+    (sum, chat) => (chat.isHost && chat.status === PlanStatus.ACTIVE ? sum + chat.pendingRequests : sum),
+    0,
+  )
+}
+
+/**
+ * Any change to your own rows (approved, declined) or to rows of plans you host (new or
+ * cancelled requests). Used to refetch the chat list; the payload itself isn't needed.
+ */
+export function subscribeToMembershipChanges(
+  /** Unique per caller (the Chats screen and the tab badge each have their own channel). */
+  channelKey: string,
+  userId: string,
+  hostedPlanIds: string[],
+  onChange: () => void,
+): RealtimeChannel {
+  let channel = supabase
+    .channel(`memberships-${channelKey}-${userId}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'plan_members', filter: `user_id=eq.${userId}` },
+      () => onChange(),
+    )
+
+  if (hostedPlanIds.length > 0) {
+    channel = channel.on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'plan_members',
+        filter: `plan_id=in.(${hostedPlanIds.join(',')})`,
+      },
+      () => onChange(),
+    )
+  }
+
+  return channel.subscribe()
 }
 
 export function clearChatListCache(): void {
@@ -428,6 +507,7 @@ export async function fetchChatList(): Promise<ChatListItem[]> {
       `
       plan_id,
       role,
+      status,
       archived_at,
       plans(
         id,
@@ -453,9 +533,10 @@ export async function fetchChatList(): Promise<ChatListItem[]> {
 
   const planIds = rows.map(row => row.plan_id)
 
+  // Approved rows of every plan, plus pending requests of the plans you host (RLS hides the rest).
   const { data: allMembers, error: membersError } = await supabase
     .from('plan_members')
-    .select('plan_id')
+    .select('plan_id, status')
     .in('plan_id', planIds)
 
   if (membersError) {
@@ -464,9 +545,13 @@ export async function fetchChatList(): Promise<ChatListItem[]> {
   }
 
   const memberCounts = new Map<string, number>()
-  for (const row of allMembers ?? []) {
-    const planId = (row as { plan_id: string }).plan_id
-    memberCounts.set(planId, (memberCounts.get(planId) ?? 0) + 1)
+  const requestCounts = new Map<string, number>()
+  for (const row of (allMembers ?? []) as { plan_id: string; status: MembershipStatus }[]) {
+    if (row.status === 'approved') {
+      memberCounts.set(row.plan_id, (memberCounts.get(row.plan_id) ?? 0) + 1)
+    } else if (row.status === 'requested') {
+      requestCounts.set(row.plan_id, (requestCounts.get(row.plan_id) ?? 0) + 1)
+    }
   }
 
   const result = rows
@@ -492,6 +577,8 @@ export async function fetchChatList(): Promise<ChatListItem[]> {
         isHost: row.role === 'host',
         status: mapPlanStatusToUi(plan.status),
         archivedAt: row.archived_at,
+        membership: row.status,
+        pendingRequests: row.role === 'host' ? requestCounts.get(row.plan_id) ?? 0 : 0,
       }
       return item
     })
@@ -600,6 +687,7 @@ export async function fetchParticipants(planId: string): Promise<Participant[]> 
     .from('plan_members')
     .select('user_id, role, profiles(display_name, avatar_url)')
     .eq('plan_id', planId)
+    .eq('status', 'approved')
 
   if (error) {
     console.error('[fetchParticipants]', error)
@@ -619,6 +707,78 @@ export async function fetchParticipants(planId: string): Promise<Participant[]> 
       avatarUrl: profile?.avatar_url ?? null,
       role: row.role,
       isSelf: row.user_id === userId,
+    }
+  })
+}
+
+export type JoinRequest = {
+  userId: string
+  name: string
+  initials: string
+  avatarUrl: string | null
+  avatarBg: string
+  avatarText: string
+  isFounder: boolean
+  instagramHandle: string | null
+  requestedAt: string
+}
+
+type JoinRequestRow = {
+  user_id: string
+  joined_at: string
+  profiles:
+    | {
+        display_name: string | null
+        avatar_url: string | null
+        is_founder: boolean
+        instagram_handle: string | null
+      }
+    | null
+}
+
+/** max_spots of a plan, so the host's sheet can disable "Aprobar" when it's full. */
+export async function fetchPlanMaxSpots(planId: string): Promise<number | null> {
+  const { data, error } = await supabase
+    .from('plans')
+    .select('max_spots')
+    .eq('id', planId)
+    .maybeSingle()
+
+  if (error) {
+    console.error('[fetchPlanMaxSpots]', error)
+    return null
+  }
+  return (data as { max_spots: number } | null)?.max_spots ?? null
+}
+
+/** Pending requests of a plan, oldest first. Only the host can read them (RLS). */
+export async function fetchJoinRequests(planId: string): Promise<JoinRequest[]> {
+  const { data, error } = await supabase
+    .from('plan_members')
+    .select('user_id, joined_at, profiles(display_name, avatar_url, is_founder, instagram_handle)')
+    .eq('plan_id', planId)
+    .eq('status', 'requested')
+    .order('joined_at', { ascending: true })
+
+  if (error) {
+    console.error('[fetchJoinRequests]', error)
+    throw error
+  }
+
+  return ((data as unknown as JoinRequestRow[] | null) ?? []).map(row => {
+    const profile = Array.isArray(row.profiles) ? row.profiles[0] ?? null : row.profiles
+    const name = profile?.display_name?.trim() || strings.common.userFallback
+    const colors = avatarColorsForId(row.user_id)
+    return {
+      userId: row.user_id,
+      name,
+      initials: initialsFromName(name),
+      avatarUrl: profile?.avatar_url ?? null,
+      avatarBg: colors.bg,
+      avatarText: colors.text,
+      isFounder: profile?.is_founder ?? false,
+      instagramHandle: profile?.instagram_handle ?? null,
+      requestedAt: row.joined_at,
     }
   })
 }

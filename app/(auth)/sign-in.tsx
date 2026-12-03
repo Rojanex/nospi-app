@@ -20,10 +20,13 @@ import CountryPicker, { CountryCode } from 'react-native-country-picker-modal'
 import { SIGN_IN_PHONE_MIN_DIGITS } from '@/lib/env_reader'
 import { ConsentCheckbox } from '@/components/ui/ConsentCheckbox'
 import { markTermsAcceptedPending } from '@/lib/profiles/onboarding'
+import { authErrorMessage } from '@/lib/auth/authErrorMessage'
 
 export default function SignIn() {
   const [countryCode, setCountryCode] = useState<CountryCode>('CO')
   const [callingCode, setCallingCode] = useState('57')
+  // Controlled so the whole button (flag and +code) opens the list, not only the flag.
+  const [pickerVisible, setPickerVisible] = useState(false)
   const [phoneNumber, setPhoneNumber] = useState('')
   const [loading, setLoading] = useState(false)
   const [resetKey, setResetKey] = useState(0)
@@ -56,7 +59,7 @@ export default function SignIn() {
     const { error } = await supabase.auth.signInWithOtp({ phone: fullPhone })
 
     if (error) {
-      setError(error.message)
+      setError(authErrorMessage(error))
       setLoading(false)
       return
     }
@@ -86,7 +89,11 @@ export default function SignIn() {
             <Text className="auth-subtitle mb-6">{strings.onboarding.signInSubtitle}</Text>
 
             <View className="z-[999] mb-6 flex-row gap-4">
-              <TouchableOpacity className="z-[999] h-14 flex-row items-center overflow-visible rounded-2xl bg-white px-4">
+              <TouchableOpacity
+                onPress={() => setPickerVisible(true)}
+                accessibilityRole="button"
+                className="z-[999] h-14 flex-row items-center overflow-visible rounded-2xl bg-white px-4"
+              >
                 <CountryPicker
                   theme={{
                     flagSizeButton: 23,
@@ -100,6 +107,9 @@ export default function SignIn() {
                     placeholderTextColor: Colors.neutral.hint,
                   }}
                   countryCode={countryCode}
+                  visible={pickerVisible}
+                  onOpen={() => setPickerVisible(true)}
+                  onClose={() => setPickerVisible(false)}
                   withFlag
                   withCallingCode
                   withFilter
@@ -107,6 +117,7 @@ export default function SignIn() {
                   onSelect={(country) => {
                     setCountryCode(country.cca2)
                     setCallingCode(country.callingCode[0])
+                    setPickerVisible(false)
                   }}
                 />
                 <Text className="ml-2 font-semibold text-lead text-black-100">+{callingCode}</Text>

@@ -12,7 +12,15 @@ import { strings } from '@/constants/strings'
 import { fetchChatList, getChatListCache, prefetchMessages } from '@/lib/chats/api'
 import { fetchNextJoinedPlan, fetchPlansPage, NearMeParams } from '@/lib/plans/api'
 import { getFreshDeviceCoords } from '@/lib/plans/deviceLocation'
-import { joinPlan, markPlanJoined } from '@/lib/plans/lifecycle'
+import { noticeCancelFailed, noticeRequestFailed, noticeRequestSent } from '@/lib/plans/joinFeedback'
+import { getJoinState } from '@/lib/plans/joinState'
+import {
+  cancelJoinRequest,
+  markPlanRequestCancelled,
+  markPlanRequested,
+  PlanFullError,
+  requestToJoin,
+} from '@/lib/plans/lifecycle'
 import { subscribePlansChanged } from '@/lib/plans/plansEvents'
 import { Plan } from '@/types'
 import { useRouter } from 'expo-router'
@@ -47,7 +55,8 @@ export default function IndexScreen() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [activeDateFilter, setActiveDateFilter] = useState<Exclude<FeedFilter, 'cerca'>>(null)
   const [nearMe, setNearMe] = useState<NearMeParams | null>(null)
-  const [locationHint, setLocationHint] = useState<string | null>(null)
+  /** "Cerca" is selected but the phone gave no location: the feed shows the empty state asking for it. */
+  const [nearbyBlocked, setNearbyBlocked] = useState(false)
   const [nextPlan, setNextPlan] = useState<Plan | null>(null)
   const [peekPlan, setPeekPlan] = useState<Plan | null>(null)
   const [peekView, setPeekView] = useState<PlanWindowView>('detail')
@@ -115,7 +124,7 @@ export default function IndexScreen() {
   }, [fetchInitialData])
 
   async function handleLoadMore() {
-    if (loadingMore || !hasMore || loading || refreshing || isFiltering) return
+    if (loadingMore || !hasMore || loading || refreshing || isFiltering || nearbyBlocked) return
     setLoadingMore(true)
 
     const requestId = feedRequestIdRef.current
@@ -146,33 +155,60 @@ export default function IndexScreen() {
     })
   }, [router])
 
+  /** Applies the same change to the feed list and the open peek. */
+  const patchPlan = useCallback((id: string, patch: (plan: Plan) => Plan) => {
+    setPlans(prev => prev.map(p => (p.id === id ? patch(p) : p)))
+    setPeekPlan(prev => (prev?.id === id ? patch(prev) : prev))
+  }, [])
+
+  /** "voy" sends a request (NOS-64); "chat" opens the chat. Other states do nothing here. */
   const handleJoin = useCallback(async (id: string) => {
     if (joiningIdsRef.current.has(id)) return
 
-    const current = plans.find(p => p.id === id) ?? (peekPlan?.id === id ? peekPlan : null)
-    if (current?.user_joined) {
+    const current =
+      plans.find(p => p.id === id) ??
+      (peekPlan?.id === id ? peekPlan : null) ??
+      (nextPlan?.id === id ? nextPlan : null)
+    if (!current) return
+
+    const state = getJoinState(current)
+    if (state === 'chat') {
       handleOpenChat(id)
       return
     }
+    if (state !== 'join') return
 
     joiningIdsRef.current.add(id)
-    setPlans(prev => prev.map(p => (p.id === id ? markPlanJoined(p) : p)))
-    setPeekPlan(prev => (prev?.id === id ? markPlanJoined(prev) : prev))
-    if (nextPlan?.id === id) setNextPlan(markPlanJoined(nextPlan))
+    patchPlan(id, markPlanRequested)
 
     try {
-      await joinPlan(id)
+      await requestToJoin(id)
       void fetchChatList().catch(() => {})
-      handleOpenChat(id)
+      noticeRequestSent(current.host_name)
     } catch (err) {
-      console.error('[plans feed] join', err)
-      setPlans(prev => prev.map(p => (p.id === id && current ? current : p)))
-      setPeekPlan(prev => (prev?.id === id ? current : prev))
-      if (nextPlan?.id === id) setNextPlan(current)
+      console.error('[plans feed] request', err)
+      // Back to how it was; if it filled up meanwhile, show it as full.
+      patchPlan(id, () => (err instanceof PlanFullError ? { ...current, spots_left: 0 } : current))
+      noticeRequestFailed(err)
     } finally {
       joiningIdsRef.current.delete(id)
     }
-  }, [handleOpenChat, nextPlan, peekPlan, plans])
+  }, [handleOpenChat, nextPlan, patchPlan, peekPlan, plans])
+
+  const handleCancelRequest = useCallback(async (id: string) => {
+    const current = plans.find(p => p.id === id) ?? (peekPlan?.id === id ? peekPlan : null)
+    if (!current) return
+
+    patchPlan(id, markPlanRequestCancelled)
+    try {
+      await cancelJoinRequest(id)
+      void fetchChatList().catch(() => {})
+    } catch (err) {
+      console.error('[plans feed] cancel request', err)
+      patchPlan(id, () => current)
+      noticeCancelFailed()
+    }
+  }, [patchPlan, peekPlan, plans])
 
   const handleAboveFeedHeightChange = useCallback((height: number) => {
     aboveFeedHeightRef.current = height
@@ -202,34 +238,36 @@ export default function IndexScreen() {
     setPeekPlan(null)
   }, [])
 
-  const activeFilter: FeedFilter = nearMe ? 'cerca' : activeDateFilter
+  const activeFilter: FeedFilter = nearMe || nearbyBlocked ? 'cerca' : activeDateFilter
 
   const handleFilterChange = useCallback(async (next: FeedFilter) => {
-    setLocationHint(null)
-
     if (next === 'cerca') {
-      if (nearMe) {
+      if (nearMe || nearbyBlocked) {
         setNearMe(null)
+        setNearbyBlocked(false)
         return
       }
       const coords = await getFreshDeviceCoords()
+      setActiveDateFilter(null)
       if (!coords) {
-        setLocationHint(strings.plansFeed.nearbyLocationRequired)
+        setNearbyBlocked(true)
         return
       }
-      setActiveDateFilter(null)
       setNearMe({ lat: coords.lat, lng: coords.lng })
       return
     }
 
+    setNearbyBlocked(false)
     setNearMe(null)
     setActiveDateFilter(next)
-  }, [nearMe])
+  }, [nearMe, nearbyBlocked])
 
   const showCardSkeletons = loading || isFiltering
   const listData: readonly (Plan | string)[] = showCardSkeletons
     ? ['sk-1', 'sk-2', 'sk-3', 'sk-4']
-    : plans
+    : nearbyBlocked
+      ? []
+      : plans
 
   const handleToggleSearch = useCallback(() => {
     if (searchOpen) {
@@ -248,7 +286,6 @@ export default function IndexScreen() {
       nextPlan={nextPlan}
       activeFilter={activeFilter}
       onFilterChange={next => { void handleFilterChange(next) }}
-      locationHint={locationHint}
       searchOpen={searchOpen}
       searchText={searchInput}
       onToggleSearch={handleToggleSearch}
@@ -268,12 +305,13 @@ export default function IndexScreen() {
         <PlanCard
           plan={item}
           onJoin={handleJoin}
+          onCancelRequest={handleCancelRequest}
           onPeekStart={handlePeekStart}
           onPeekEnd={handlePeekEnd}
         />
       )
     },
-    [loading, isFiltering, handleJoin, handlePeekStart, handlePeekEnd],
+    [loading, isFiltering, handleJoin, handleCancelRequest, handlePeekStart, handlePeekEnd],
   )
 
   const keyExtractor = useCallback(
@@ -281,8 +319,9 @@ export default function IndexScreen() {
     [],
   )
 
-  const emptyFeedMessage =
-    activeFilter === 'hoy'
+  const emptyFeedMessage = nearbyBlocked
+    ? strings.plansFeed.nearbyLocationRequired
+    : activeFilter === 'hoy'
       ? strings.plansFeed.emptyFeedToday
       : activeFilter === 'finde'
         ? strings.plansFeed.emptyFeedWeekend
@@ -302,7 +341,7 @@ export default function IndexScreen() {
   ), [emptyFeedMessage])
 
   const renderFooter = useCallback(() => {
-    if (isFiltering) return null
+    if (isFiltering || nearbyBlocked) return null
     if (loadingMore) {
       return <PlanCardSkeleton />
     }
@@ -316,7 +355,7 @@ export default function IndexScreen() {
       )
     }
     return null
-  }, [isFiltering, loadingMore, hasMore, plans.length, endOfFeedMessage])
+  }, [isFiltering, nearbyBlocked, loadingMore, hasMore, plans.length, endOfFeedMessage])
 
   return (
     <TabScreen>
@@ -327,7 +366,11 @@ export default function IndexScreen() {
           keyExtractor={keyExtractor}
           renderItem={renderItem}
           ListHeaderComponent={listHeader}
-          ListEmptyComponent={!loading && !isFiltering && plans.length === 0 ? renderEmptyComponent : undefined}
+          ListEmptyComponent={
+            !loading && !isFiltering && (nearbyBlocked || plans.length === 0)
+              ? renderEmptyComponent
+              : undefined
+          }
           ListFooterComponent={renderFooter}
           onEndReached={handleLoadMore}
           onEndReachedThreshold={0.5}
@@ -342,7 +385,7 @@ export default function IndexScreen() {
           extraData={
             loading
               ? 'loading'
-              : `${searchQuery}-${activeDateFilter}-${nearMe ? `${nearMe.lat},${nearMe.lng}` : ''}-${searchOpen}-${refreshing}-${isFiltering}-${plans.filter(p => p.user_joined).map(p => p.id).join(',')}`
+              : `${searchQuery}-${activeDateFilter}-${nearMe ? `${nearMe.lat},${nearMe.lng}` : ''}-${nearbyBlocked}-${searchOpen}-${refreshing}-${isFiltering}-${plans.map(p => `${p.id}:${p.user_status ?? ''}`).join(',')}`
           }
           showsVerticalScrollIndicator={false}
           style={{ flex: 1 }}

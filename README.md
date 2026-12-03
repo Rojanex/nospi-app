@@ -117,6 +117,66 @@ import { Ionicons } from '@expo/vector-icons'
 
 ---
 
+## Design and UX guidelines
+
+Read this before touching anything that applies to the whole app: cards, windows, motion, colours, copy.
+
+### How Nospi should feel
+
+- **Calm, not loud.** No attention-grabbing colours, badges or effects. Soft per-type colours, one orange accent.
+- **People first.** Faces, names and the chat peek matter more than decoration. The chat peek and the long-press "see more" must stay.
+- **Less "AI-made".** Emoji are small and secondary (next to a word or in a small square), never the biggest thing. No ALL-CAPS labels, no generic identical cards.
+- **No native alerts.** Use the app's own bottom sheets, small `…` dropdown menus and self-dismissing bubbles. Long-press on chat messages behaves like WhatsApp.
+- **Copy** is Spanish and casual (costeño), and lives only in `constants/strings.ts`. Code, SQL, identifiers and comments are in English.
+
+### Plan colours
+
+Every plan type has three colours in `Colors.activity` (used through `constants/activityMeta.ts`):
+
+| Token | Use |
+|---|---|
+| `surface` | Soft background: the feed card, the top strip of the detail window, the chat peek gradient |
+| `accent` | Small text and marks in that type's colour: date line, chat peek label and border |
+| `surfaceStrong` | Small fills on top of `surface` (the `+N` avatar) |
+
+
+### Motion
+
+Shared values live in `constants/motion.ts`. Use them instead of new numbers.
+
+- **Should it animate at all?** Things seen dozens of times a day get little or no motion. Modals, sheets and confirmations get standard motion. Rare moments (a first join, a celebration) can have a bit of delight.
+- **Haptics:** one per real event (a peek opens, a like, a join), in the same frame as the visual, never as the only feedback.
+- Judge feel on a real phone (ideally a release build), not in the simulator.
+
+### Code habits
+
+- Configurable values and shared names (sizes, timings, bucket names) go in `lib/env_reader.ts`. Pure motion constants go in `constants/motion.ts`.
+- Keep comments few, only where the code can't explain itself.
+- Keep SQL simple: tables and policies over big trigger functions.
+- Before editing or creating a Linear issue, agree on the text first. Update the issue before writing the code.
+
+### Design skills (AI assistants)
+
+The repo uses agent skills for UI work. They live in `.agents/skills/`, which is git-ignored, so install them again on a new machine:
+
+```bash
+npx skills add emilkowalski/skills
+npx skills add Leonxlnx/taste-skill
+```
+
+Expo/React Native comes first: these skills give the design philosophy, not web code to port.
+
+| Skill | Use it for |
+|---|---|
+| `emil-design-eng` | Reviewing a component's polish: press states, timing, the "invisible details". Reviews come as a Before / After / Why table |
+| `animate-expo` | Building any animation, gesture or haptic in this app (Reanimated + Gesture Handler) |
+| `review-animations` | A strict review of existing motion code |
+| `gestures` | Drag, swipe, hold and sheet interactions |
+| `find-animation-opportunities`, `improve-animations`, `remove-animations` | Deciding where motion is missing, weak or too much |
+| `design-taste-frontend` (taste-skill) | Anti-generic visual direction and copy. Built for websites: use its rules (neutral UI, one accent, no AI clichés, copy linter), not its web build steps. Best fit for the nospi.club landing |
+
+---
+
 ## Folder map
 
 ```

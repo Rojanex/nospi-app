@@ -3,30 +3,36 @@ import { ArchivedFooter } from '@/components/chats/ArchivedFooter'
 import { ChatRow } from '@/components/chats/ChatRow'
 import { ChatSection } from '@/components/chats/ChatSection'
 import { TabScreen } from '@/components/layout/TabScreen'
+import { PlanDetailModal } from '@/components/plans/PlanDetailModal'
 import { strings } from '@/constants/strings'
 import {
   archiveChat,
   fetchChatList,
   formatTimestampLabel,
+  getCachedUserId,
   getChatListCache,
   prefetchMessages,
   resolveMessagePreview,
   subscribeToChatPreviews,
+  subscribeToMembershipChanges,
 } from '@/lib/chats/api'
 import {
   getActiveChats,
   getArchivedChats,
   getExpiredChats,
 } from '@/lib/chats/filters'
-import { leavePlan } from '@/lib/plans/lifecycle'
+import { fetchPlanById } from '@/lib/plans/api'
+import { noticeCancelFailed } from '@/lib/plans/joinFeedback'
+import { cancelJoinRequest, leavePlan } from '@/lib/plans/lifecycle'
 import {
   subscribePlanDeleted,
   subscribePlansChanged,
 } from '@/lib/plans/plansEvents'
 import { supabase } from '@/lib/supabase'
-import { ChatListItem } from '@/types'
+import { ChatListItem, Plan } from '@/types'
+import * as Haptics from 'expo-haptics'
 import { useRouter } from 'expo-router'
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, RefreshControl, ScrollView, Text, View } from 'react-native'
 
 export default function Chats() {
@@ -36,11 +42,24 @@ export default function Chats() {
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [openSwipeId, setOpenSwipeId] = useState<string | null>(null)
+  /** A pending request opens the plan's floating chat peek (NOS-64). */
+  const [peekPlan, setPeekPlan] = useState<Plan | null>(null)
+  const [peekVisible, setPeekVisible] = useState(false)
+  /** Last known membership per plan, to notice a request being approved. */
+  const membershipsRef = useRef(new Map<string, ChatListItem['membership']>())
 
   const loadChats = useCallback(async (background = false) => {
     if (!background) setError(null)
     try {
       const data = await fetchChatList()
+      // One success haptic when a request of yours was approved since the last load.
+      const approvedNow = data.some(
+        item => item.membership === 'approved' && membershipsRef.current.get(item.id) === 'requested',
+      )
+      membershipsRef.current = new Map(data.map(item => [item.id, item.membership]))
+      if (approvedNow) {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+      }
       setChats(data)
     } catch (err) {
       if (!background) {
@@ -71,6 +90,25 @@ export default function Chats() {
       void loadChats(true)
     })
   }, [loadChats])
+
+  // Requests answered (yours) or created/cancelled (on plans you host) refresh the list live.
+  const hostedPlanIdsKey = chats
+    .filter(chat => chat.isHost)
+    .map(chat => chat.id)
+    .sort()
+    .join(',')
+
+  useEffect(() => {
+    const userId = getCachedUserId()
+    if (!userId) return
+    const hostedPlanIds = hostedPlanIdsKey.length === 0 ? [] : hostedPlanIdsKey.split(',')
+    const channel = subscribeToMembershipChanges('chats', userId, hostedPlanIds, () => {
+      void loadChats(true)
+    })
+    return () => {
+      void supabase.removeChannel(channel)
+    }
+  }, [hostedPlanIdsKey, loadChats])
 
   // Sorted so reordering on new messages does not change the key / re-subscribe.
   const planIdsKey = [...chats.map(chat => chat.id)].sort().join(',')
@@ -132,7 +170,24 @@ export default function Chats() {
     }
   }
 
+  async function openRequestPeek(planId: string) {
+    try {
+      const plan = await fetchPlanById(planId)
+      if (!plan) return
+      setPeekPlan(plan)
+      setPeekVisible(true)
+    } catch (err) {
+      console.error('[chats] open request peek', err)
+    }
+  }
+
   function handleChatPress(item: ChatListItem) {
+    if (item.membership === 'requested') {
+      void openRequestPeek(item.id)
+      return
+    }
+    // A declined request has no chat; the row is there until it's swiped away.
+    if (item.membership === 'declined') return
     prefetchMessages(item.id)
     router.push({
       pathname: '/chats/[id]',
@@ -151,6 +206,19 @@ export default function Chats() {
     } catch (err) {
       console.error('[chats] leave', err)
       setError(strings.losMios.loadError)
+    }
+  }
+
+  async function handleCancelRequest(id: string) {
+    const previous = chats
+    setChats(current => current.filter(item => item.id !== id))
+    setOpenSwipeId(current => (current === id ? null : current))
+    try {
+      await cancelJoinRequest(id)
+    } catch (err) {
+      console.error('[chats] cancel request', err)
+      setChats(previous)
+      noticeCancelFailed()
     }
   }
 
@@ -227,6 +295,7 @@ export default function Chats() {
                 onLeave={() => handleLeave(item.id)}
                 onArchive={() => handleArchive(item.id)}
                 onUnarchive={() =>{}}
+                onCancelRequest={() => handleCancelRequest(item.id)}
               />
             ))}
           </ChatSection>
@@ -248,6 +317,17 @@ export default function Chats() {
 
         <ArchivedFooter count={archivedCount} onPress={handleArchivedPress} />
       </ScrollView>
+
+      {peekPlan ? (
+        <PlanDetailModal
+          visible={peekVisible}
+          plan={peekPlan}
+          initialView="chat"
+          onClose={() => setPeekVisible(false)}
+          onJoin={() => {}}
+          onCancelRequest={id => void handleCancelRequest(id)}
+        />
+      ) : null}
     </TabScreen>
   )
 }

@@ -10,8 +10,13 @@ function byLatestMessage(a: ChatListItem, b: ChatListItem): number {
   return bTime.localeCompare(aTime)
 }
 
+/** A declined request stays in Chats until the person archives it (NOS-64). */
+function isArchivedDecline(c: ChatListItem): boolean {
+  return c.membership === 'declined' && isChatArchived(c)
+}
+
 export function getActiveChats(chats: ChatListItem[]): ChatListItem[] {
-  return chats.filter(c => isPlanActive(c.status)).sort(byLatestMessage)
+  return chats.filter(c => isPlanActive(c.status) && !isArchivedDecline(c)).sort(byLatestMessage)
 }
 
 export function getExpiredChats(chats: ChatListItem[]): ChatListItem[] {
@@ -22,6 +27,6 @@ export function getExpiredChats(chats: ChatListItem[]): ChatListItem[] {
 
 export function getArchivedChats(chats: ChatListItem[]): ChatListItem[] {
   return chats
-    .filter(c => isPlanExpired(c.status) && isChatArchived(c))
+    .filter(c => (isPlanExpired(c.status) && isChatArchived(c)) || isArchivedDecline(c))
     .sort(byLatestMessage)
 }

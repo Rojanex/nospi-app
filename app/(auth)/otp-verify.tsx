@@ -15,6 +15,7 @@ import {
   View,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { authErrorMessage } from '@/lib/auth/authErrorMessage'
 
 function formatCountdown(totalSeconds: number) {
   const m = Math.floor(totalSeconds / 60)
@@ -65,7 +66,7 @@ export default function OtpVerify() {
     setResendLoading(false)
 
     if (resendError) {
-      setError(resendError.message)
+      setError(authErrorMessage(resendError))
       return
     }
 
@@ -78,7 +79,7 @@ export default function OtpVerify() {
     const token = otp.join('')
 
     if (token.length < OTP_LENGTH) {
-      setError('Ingresa el código completo')
+      setError(strings.onboarding.otpIncomplete)
       return
     }
 
@@ -88,7 +89,7 @@ export default function OtpVerify() {
     const { error } = await supabase.auth.verifyOtp({ phone, token, type: 'sms' })
 
     if (error) {
-      setError(error.message)
+      setError(authErrorMessage(error))
       setLoading(false)
       return
     }

@@ -7,9 +7,9 @@ import { DropdownMenu } from '@/components/ui/DropdownMenu'
 import { strings } from '@/constants/strings'
 import { isUserBlocked, type ReportTarget } from '@/lib/moderation/api'
 import { fetchPublicProfile, type PublicProfile } from '@/lib/profiles/api'
-import { Ionicons } from '@expo/vector-icons'
 import React, { useEffect, useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native'
+import { ActivityIndicator, ScrollView, Text, View } from 'react-native'
+import { MoreButton } from '@/components/ui/MoreButton'
 
 type PublicProfileViewProps = {
   userId: string
@@ -133,17 +133,11 @@ export function PublicProfileView({
         <View>{headerLeft}</View>
         <View className="flex-row items-center gap-2">
           {showModerationActions ? (
-            <Pressable
+            <MoreButton
               onPress={() => setMenuOpen(open => !open)}
               disabled={!menuReady}
-              hitSlop={10}
-              accessibilityRole="button"
               accessibilityLabel={strings.moderation.moreActions}
-              className="h-8 w-8 items-center justify-center rounded-full"
-              style={{ opacity: menuReady ? 1 : 0.4 }}
-            >
-              <Ionicons name="ellipsis-horizontal" size={20} color={Colors.black[400]} />
-            </Pressable>
+            />
           ) : null}
           {headerRight}
         </View>

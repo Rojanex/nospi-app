@@ -195,7 +195,8 @@ export async function fetchProfile(userId: string): Promise<ProfileWithStats> {
     supabase
       .from('plan_members')
       .select('*', { count: 'exact', head: true })
-      .eq('user_id', userId),
+      .eq('user_id', userId)
+      .eq('status', 'approved'),
   ])
 
   if (createdResult.error) {
@@ -238,6 +239,7 @@ export async function fetchRecentJoinedPlans(
       `,
     )
     .eq('user_id', userId)
+    .eq('status', 'approved')
     .order('joined_at', { ascending: false })
     .limit(limit)
 

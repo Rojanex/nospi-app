@@ -45,6 +45,8 @@ export default function ArchivedChats() {
   }
 
   function handleChatPress(item: ChatListItem) {
+    // A declined request has no chat to open.
+    if (item.membership !== 'approved') return
     router.push({
       pathname: '/chats/[id]',
       params: { id: item.id, chat: JSON.stringify(item) },

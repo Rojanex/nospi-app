@@ -1,5 +1,6 @@
 import { Colors } from '@/assets/constants/Colors'
 import { PublicProfileView } from '@/components/profile/PublicProfileView'
+import { MoreButton } from '@/components/ui/MoreButton'
 import { isPlanActive } from '@/constants/planStatus'
 import { strings } from '@/constants/strings'
 import { ChatListItem, Participant } from '@/types'
@@ -286,17 +287,11 @@ export function ParticipantsSheet({
                                 </Text>
                               </Pressable>
                             ) : (
-                              <Pressable
+                              <MoreButton
                                 onPress={() => setExpandedRemoveId(participant.id)}
-                                hitSlop={8}
-                                className="h-8 w-8 items-center justify-center"
-                              >
-                                <Ionicons
-                                  name="ellipsis-horizontal"
-                                  size={18}
-                                  color={Colors.ink.DEFAULT}
-                                />
-                              </Pressable>
+                                accessibilityLabel={strings.moderation.moreActions}
+                                color={Colors.ink.DEFAULT}
+                              />
                             )
                           ) : null}
                         </Pressable>

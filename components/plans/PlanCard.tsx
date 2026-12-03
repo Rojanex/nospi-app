@@ -1,11 +1,18 @@
 import { Colors } from '@/assets/constants/Colors'
 import { PlanChatPanel } from '@/components/plans/PlanChatPreview'
+import {
+  JoinButtonLabel,
+  joinStateColors,
+  joinStateLabel,
+} from '@/components/plans/JoinButtonLabel'
 import { PlanDetailModal, PlanWindowView } from '@/components/plans/PlanDetailModal'
 import { getActivityMeta } from '@/constants/activityMeta'
+import { EASE_OUT, PRESS_IN_MS, PRESS_OUT_MS, PRESS_SCALE, STATE_SWAP_MS, EASE_OUT_CSS } from '@/constants/motion'
 import { strings } from '@/constants/strings'
 import { FounderMark } from '@/components/profile/FounderMark'
 import { PLAN_PEEK_HOLD_MS } from '@/lib/env_reader'
 import { getPlanGradientTokens } from '@/lib/plans/gradientTokens'
+import { getJoinState, isJoinStateDisabled } from '@/lib/plans/joinState'
 import { usePlanCardMessagePreview } from '@/lib/plans/usePlanMessagePreview'
 import { usePlanLike } from '@/lib/plans/usePlanLike'
 import { avatarColorsForId } from '@/lib/utils/avatar'
@@ -17,26 +24,40 @@ import React, { useCallback, useMemo, useState } from 'react'
 import { Text, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
+  cancelAnimation,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
+  withDelay,
   withSequence,
-  withSpring,
   withTiming,
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 
+/** Lets a button inside the card claim the touch before the card starts sinking. */
+const CARD_PRESS_DELAY_MS = 40
+/** How far the heart grows when liking, before settling. */
+const HEART_POP_SCALE = 1.18
+
 interface Props {
   plan: Plan
+  /** "voy" sends a request; "chat" opens the chat. The parent decides from the plan's state. */
   onJoin: (id: string) => void
+  onCancelRequest?: (id: string) => void
   onPeekStart?: (plan: Plan, view: PlanWindowView) => void
   onPeekEnd?: () => void
 }
 
-export function PlanCard({ plan, onJoin, onPeekStart, onPeekEnd }: Props) {
+export function PlanCard({ plan, onJoin, onCancelRequest, onPeekStart, onPeekEnd }: Props) {
   const [detailOpen, setDetailOpen] = useState(false)
   const [detailView, setDetailView] = useState<PlanWindowView>('detail')
+  const reducedMotion = useReducedMotion()
   const pressScale = useSharedValue(1)
-  const pressY = useSharedValue(0)
+  const likeScale = useSharedValue(1)
+  const joinScale = useSharedValue(1)
+  const heartScale = useSharedValue(1)
+  /** True while the finger is on the heart or the join button, so the card itself doesn't sink. */
+  const childPressed = useSharedValue(false)
 
   const primaryType = plan.activity_type.split('|')[0].trim().toLowerCase()
   const meta = getActivityMeta(primaryType)
@@ -61,7 +82,9 @@ export function PlanCard({ plan, onJoin, onPeekStart, onPeekEnd }: Props) {
 
   const statusColor = plan.spots_left <= 2 ? Colors.tone.orangeInk : Colors.black[400]
 
-  const joined = plan.user_joined
+  const joinState = getJoinState(plan)
+  const joinDisabled = isJoinStateDisabled(joinState)
+  const joinColors = joinStateColors(joinState)
 
   const avatarPeople =
     plan.attendees.length > 0
@@ -77,19 +100,33 @@ export function PlanCard({ plan, onJoin, onPeekStart, onPeekEnd }: Props) {
   const overflowCount = Math.max(0, plan.extra_attendees - avatarPeople.length)
 
   const cardPressStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: pressY.value }, { scale: pressScale.value }],
+    transform: [{ scale: pressScale.value }],
+  }))
+  const likePressStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: likeScale.value }],
+  }))
+  const heartStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: heartScale.value }],
+  }))
+  const joinPressStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: joinScale.value }],
   }))
 
-  const playPeekMotion = useCallback(() => {
-    pressScale.value = withSequence(
-      withTiming(0.97, { duration: 90 }),
-      withSpring(1, { damping: 18, stiffness: 260 }),
+  // The card sinks while the finger is down, slowly enough over the hold that a long press shows
+  // the peek coming, and comes back fast. A quick tap still sees most of it thanks to the curve.
+  const cardPressIn = useCallback(() => {
+    'worklet'
+    if (reducedMotion || childPressed.value) return
+    pressScale.value = withDelay(
+      CARD_PRESS_DELAY_MS,
+      withTiming(PRESS_SCALE, { duration: PLAN_PEEK_HOLD_MS, easing: EASE_OUT }),
     )
-    pressY.value = withSequence(
-      withTiming(5, { duration: 90 }),
-      withSpring(0, { damping: 18, stiffness: 260 }),
-    )
-  }, [pressScale, pressY])
+  }, [childPressed, pressScale, reducedMotion])
+
+  const cardPressOut = useCallback(() => {
+    'worklet'
+    pressScale.value = withTiming(1, { duration: PRESS_OUT_MS, easing: EASE_OUT })
+  }, [pressScale])
 
   const openSticky = useCallback((view: PlanWindowView) => {
     setDetailView(view)
@@ -101,10 +138,9 @@ export function PlanCard({ plan, onJoin, onPeekStart, onPeekEnd }: Props) {
   const startPeek = useCallback(
     (view: PlanWindowView) => {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
-      playPeekMotion()
       onPeekStart?.(plan, view)
     },
-    [onPeekStart, plan, playPeekMotion],
+    [onPeekStart, plan],
   )
 
   const openDetailPeek = useCallback(() => startPeek('detail'), [startPeek])
@@ -115,36 +151,72 @@ export function PlanCard({ plan, onJoin, onPeekStart, onPeekEnd }: Props) {
   }, [onPeekEnd])
 
   const handleJoinPress = useCallback(() => {
-    if (joined) return
+    if (joinDisabled) return
+    // pendiente: the request is out; the button lets you look at the chat while you wait.
+    if (joinState === 'pending') {
+      openSticky('chat')
+      return
+    }
     onJoin(plan.id)
-  }, [joined, onJoin, plan.id])
+  }, [joinDisabled, joinState, onJoin, openSticky, plan.id])
+
 
   const joinGesture = useMemo(
     () =>
       Gesture.Tap()
         .hitSlop(8)
+        .onBegin(() => {
+          childPressed.value = true
+          cancelAnimation(pressScale)
+          pressScale.value = 1
+          if (reducedMotion || joinDisabled) return
+          joinScale.value = withTiming(PRESS_SCALE, { duration: PRESS_IN_MS, easing: EASE_OUT })
+        })
         .onEnd(() => {
           scheduleOnRN(handleJoinPress)
+        })
+        .onFinalize(() => {
+          childPressed.value = false
+          joinScale.value = withTiming(1, { duration: PRESS_OUT_MS, easing: EASE_OUT })
         }),
-    [handleJoinPress],
+    [childPressed, handleJoinPress, joinDisabled, joinScale, pressScale, reducedMotion],
   )
 
   const { toggle: toggleLike } = like
   const likeUnknown = like.liked === null
+  const likedNow = like.liked === true
   const handleLikePress = useCallback(() => {
     if (likeUnknown) return
     void Haptics.selectionAsync()
+    // Liking pops the heart once; unliking just switches back.
+    if (!likedNow && !reducedMotion) {
+      heartScale.value = withSequence(
+        withTiming(HEART_POP_SCALE, { duration: 90, easing: EASE_OUT }),
+        withTiming(1, { duration: 160, easing: EASE_OUT }),
+      )
+    }
     toggleLike()
-  }, [likeUnknown, toggleLike])
+  }, [heartScale, likeUnknown, likedNow, reducedMotion, toggleLike])
 
   const likeGesture = useMemo(
     () =>
       Gesture.Tap()
         .hitSlop(8)
+        .onBegin(() => {
+          childPressed.value = true
+          cancelAnimation(pressScale)
+          pressScale.value = 1
+          if (reducedMotion || likeUnknown) return
+          likeScale.value = withTiming(PRESS_SCALE, { duration: PRESS_IN_MS, easing: EASE_OUT })
+        })
         .onEnd(() => {
           scheduleOnRN(handleLikePress)
+        })
+        .onFinalize(() => {
+          childPressed.value = false
+          likeScale.value = withTiming(1, { duration: PRESS_OUT_MS, easing: EASE_OUT })
         }),
-    [handleLikePress],
+    [childPressed, handleLikePress, likeScale, likeUnknown, pressScale, reducedMotion],
   )
 
   // Holding the chat panel peeks at the chat; the card waits for it. A tap on the panel is a tap on the card.
@@ -154,13 +226,18 @@ export function PlanCard({ plan, onJoin, onPeekStart, onPeekEnd }: Props) {
         .minDuration(PLAN_PEEK_HOLD_MS)
         .maxDistance(9999)
         .shouldCancelWhenOutside(false)
+        .onBegin(() => {
+          cardPressIn()
+        })
         .onStart(() => {
+          cardPressOut()
           scheduleOnRN(openChatPeek)
         })
         .onFinalize((_e, success) => {
+          cardPressOut()
           if (success) scheduleOnRN(endPeek)
         }),
-    [endPeek, openChatPeek],
+    [cardPressIn, cardPressOut, endPeek, openChatPeek],
   )
 
   const gesture = useMemo(() => {
@@ -169,10 +246,15 @@ export function PlanCard({ plan, onJoin, onPeekStart, onPeekEnd }: Props) {
       .maxDistance(9999)
       .shouldCancelWhenOutside(false)
       .requireExternalGestureToFail(joinGesture, likeGesture, chatLongPress)
+      .onBegin(() => {
+        cardPressIn()
+      })
       .onStart(() => {
+        cardPressOut()
         scheduleOnRN(openDetailPeek)
       })
       .onFinalize((_e, success) => {
+        cardPressOut()
         if (success) scheduleOnRN(endPeek)
       })
 
@@ -184,6 +266,8 @@ export function PlanCard({ plan, onJoin, onPeekStart, onPeekEnd }: Props) {
 
     return Gesture.Exclusive(longPress, tap)
   }, [
+    cardPressIn,
+    cardPressOut,
     chatLongPress,
     endPeek,
     joinGesture,
@@ -306,48 +390,56 @@ export function PlanCard({ plan, onJoin, onPeekStart, onPeekEnd }: Props) {
             </Text>
 
             <GestureDetector gesture={likeGesture}>
-              <View
+              <Animated.View
                 className="h-[34px] flex-row items-center gap-1 rounded-full px-[11px]"
-                style={{
-                  backgroundColor: Colors.overlay.glowSoft,
-                  opacity: likeUnknown ? 0.5 : 1,
-                }}
+                style={[
+                  likePressStyle,
+                  {
+                    backgroundColor: Colors.overlay.glowSoft,
+                    opacity: likeUnknown ? 0.5 : 1,
+                  },
+                ]}
                 accessible
                 accessibilityRole="button"
                 accessibilityLabel={strings.plansFeed.likeA11y(like.count)}
                 accessibilityState={{ selected: like.liked === true, disabled: likeUnknown }}
               >
-                <Ionicons
-                  name={like.liked ? 'heart' : 'heart-outline'}
-                  size={15}
-                  color={Colors.tone.orangeInk}
-                />
+                <Animated.View style={heartStyle}>
+                  <Ionicons
+                    name={like.liked ? 'heart' : 'heart-outline'}
+                    size={15}
+                    color={Colors.tone.orangeInk}
+                  />
+                </Animated.View>
                 {like.count > 0 ? (
                   <Text className="text-caption font-bold" style={{ color: Colors.tone.orangeInk }}>
                     {like.count}
                   </Text>
                 ) : null}
-              </View>
+              </Animated.View>
             </GestureDetector>
 
             <GestureDetector gesture={joinGesture}>
-              <View
+              <Animated.View
                 className="h-[34px] items-center justify-center rounded-full border px-[18px]"
+                accessible
                 accessibilityRole="button"
-                accessibilityLabel={strings.plansFeed.joinCta}
-                accessibilityState={{ disabled: joined }}
-                style={{
-                  backgroundColor: joined ? Colors.white : Colors.buttons.orange,
-                  borderColor: joined ? Colors.neutral.border : Colors.buttons.orange,
-                }}
+                accessibilityLabel={joinStateLabel(joinState)}
+                accessibilityState={{ disabled: joinDisabled }}
+                style={[
+                  joinPressStyle,
+                  {
+                    // Background and border ease between states on the UI thread (Reanimated CSS transition).
+                    transitionProperty: ['backgroundColor', 'borderColor'],
+                    transitionDuration: `${STATE_SWAP_MS}ms`,
+                    transitionTimingFunction: EASE_OUT_CSS,
+                    backgroundColor: joinColors.background,
+                    borderColor: joinColors.border,
+                  },
+                ]}
               >
-                <Text
-                  className="text-[14px] font-bold"
-                  style={{ color: joined ? Colors.neutral.hint : Colors.black[100] }}
-                >
-                  {strings.plansFeed.joinCta}
-                </Text>
-              </View>
+                <JoinButtonLabel state={joinState} className="text-[14px] font-bold" />
+              </Animated.View>
             </GestureDetector>
           </View>
         </Animated.View>
@@ -358,6 +450,7 @@ export function PlanCard({ plan, onJoin, onPeekStart, onPeekEnd }: Props) {
         initialView={detailView}
         onClose={() => setDetailOpen(false)}
         onJoin={onJoin}
+        onCancelRequest={onCancelRequest}
       />
     </View>
   )

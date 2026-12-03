@@ -56,6 +56,9 @@ export type PlanInsertRow = {
   max_spots: number
 }
 
+/** plan_members.status (NOS-64). Only approved members are in the chat and count toward spots. */
+export type MembershipStatus = 'requested' | 'approved' | 'declined'
+
 export interface PlanRow {
   id: string
   created_at: string
@@ -71,8 +74,10 @@ export interface PlanRow {
   max_spots: number
   status: PlanStatus
   completed_at: string | null
+  /** Approved members for everyone, plus your own row and (as host) pending requests. */
   plan_members: {
     user_id: string
+    status: MembershipStatus
     profiles: { display_name: string | null; avatar_url: string | null } | null
   }[]
   like_count?: number | null
@@ -94,7 +99,12 @@ export interface Plan {
   host_avatar_url: string | null
   host_is_founder: boolean
   posted_ago: string
+  /** The current user is an approved member (host included): they're in the chat. */
   user_joined: boolean
+  /** The current user's own row, if any. */
+  user_status: MembershipStatus | null
+  /** Pending requests; only filled for the host (others can't see requests). */
+  pending_requests: number
   /** The current user created this plan. */
   user_is_host: boolean
   like_count: number
@@ -134,6 +144,10 @@ export type ChatListItem = {
   isHost: boolean
   status: PlanStatus
   archivedAt?: string | null
+  /** The current user's membership; 'requested' and 'declined' rows show as locked. */
+  membership: MembershipStatus
+  /** Pending requests on this plan (host only). */
+  pendingRequests: number
 }
 
 export type SystemPayload = Record<string, string | number | undefined>
