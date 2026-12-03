@@ -111,7 +111,9 @@ const placesTextInputStyles: GooglePlacesTextInputStyles = {
     shadowOpacity: 0.08,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 4 },
-    maxHeight: 260,
+    // Overrides the library's 200: Google returns at most 5 suggestions (~60px each), so they all
+    // fit and the list never needs its own scroll (it would fight the form and the sheet's drag).
+    maxHeight: 400,
   },
   suggestionItem: {
     paddingHorizontal: 16,

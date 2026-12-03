@@ -1,5 +1,6 @@
 import { Colors } from '@/assets/constants/Colors'
 import { PublicProfileView } from '@/components/profile/PublicProfileView'
+import { BottomSheet } from '@/components/ui/BottomSheet'
 import { MoreButton } from '@/components/ui/MoreButton'
 import { isPlanActive } from '@/constants/planStatus'
 import { strings } from '@/constants/strings'
@@ -7,27 +8,9 @@ import { ChatListItem, Participant } from '@/types'
 import { Ionicons } from '@expo/vector-icons'
 import { Image } from 'expo-image'
 import React, { useEffect, useState } from 'react'
-import {
-  Alert,
-  Dimensions,
-  Keyboard,
-  Modal,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native'
-import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-  withTiming,
-} from 'react-native-reanimated'
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native'
+import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import { scheduleOnRN } from 'react-native-worklets'
-
-const SCREEN_HEIGHT = Dimensions.get('window').height
 
 type ParticipantsSheetProps = {
   visible: boolean
@@ -53,8 +36,6 @@ export function ParticipantsSheet({
   const [viewMode, setViewMode] = useState<'list' | 'profile'>('list')
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null)
   const [expandedRemoveId, setExpandedRemoveId] = useState<string | null>(null)
-  const translateY = useSharedValue(SCREEN_HEIGHT)
-  const overlayOpacity = useSharedValue(0)
 
   const canManage = isPlanActive(chat.status)
   const selfParticipant = participants.find(p => p.isSelf)
@@ -64,57 +45,14 @@ export function ParticipantsSheet({
   const showLeaveButton = canManage && !!selfParticipant && !isHostAlone
   const showDeleteButton = isHostAlone
 
-  const sheetStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }],
-  }))
-
-  const overlayStyle = useAnimatedStyle(() => ({
-    opacity: overlayOpacity.value,
-  }))
-
   useEffect(() => {
     if (!visible) return
 
-    Keyboard.dismiss()
     setViewMode('list')
     setExpandedRemoveId(null)
-    translateY.value = SCREEN_HEIGHT
-    overlayOpacity.value = 0
-    translateY.value = withSpring(0, { stiffness: 300 })
-    overlayOpacity.value = withTiming(1, { duration: 240 })
-  }, [visible, translateY, overlayOpacity])
+  }, [visible])
 
   const selectedParticipant = participants.find(p => p.id === selectedUserId) ?? null
-
-  function closeSheet() {
-    Keyboard.dismiss()
-    translateY.value = withTiming(
-      SCREEN_HEIGHT,
-      {
-        duration: 280,
-        easing: Easing.out(Easing.cubic),
-      },
-      finished => {
-        if (finished) scheduleOnRN(onClose)
-      },
-    )
-    overlayOpacity.value = withTiming(0, { duration: 280 })
-  }
-
-  const swipeDown = Gesture.Pan()
-    .activeOffsetY(8)
-    .onUpdate(e => {
-      if (e.translationY > 0) {
-        translateY.value = e.translationY
-      }
-    })
-    .onEnd(e => {
-      if (e.translationY > 120 || e.velocityY > 800) {
-        scheduleOnRN(closeSheet)
-      } else {
-        translateY.value = withSpring(0, { stiffness: 200 })
-      }
-    })
 
   function goBackToList() {
     setViewMode('list')
@@ -176,190 +114,163 @@ export function ParticipantsSheet({
   }
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="none"
-      statusBarTranslucent
-      onRequestClose={closeSheet}
-    >
-      <GestureHandlerRootView style={{ flex: 1 }}>
-        <Animated.View className="flex-1 justify-end bg-black/40" style={overlayStyle}>
-          <Pressable className="absolute inset-0" onPress={closeSheet} />
-          <Animated.View
-            className="max-h-[80%] w-full rounded-t-3xl bg-primary-200 pt-3"
-            style={sheetStyle}
+    <BottomSheet visible={visible} onClose={onClose}>
+      {viewMode === 'list' ? (
+        <Pressable onPress={() => setExpandedRemoveId(null)}>
+          <View className="px-5 pb-3">
+            <Text className="text-xl font-extrabold text-ink" numberOfLines={1}>
+              {chat.title}
+            </Text>
+            <Text className="mt-0.5 text-body text-ink-50">
+              {strings.chatsTab.peopleCount(participants.length)}
+            </Text>
+            {!canManage ? (
+              <View className="mt-3 flex-row items-center justify-center gap-2 rounded-2xl bg-neutral-softTint px-3 py-2.5">
+                <Ionicons name="lock-closed" size={14} color={Colors.ink[40]} />
+                <Text className="text-body text-ink-50">
+                  {strings.chatsTab.readOnlyBanner}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+
+          <ScrollView
+            className="flex-grow-0"
+            contentContainerClassName="px-5 pb-4"
+            showsVerticalScrollIndicator={false}
+            bounces={false}
+            keyboardShouldPersistTaps="handled"
           >
-            {viewMode === 'list' ? (
-              <Pressable onPress={() => setExpandedRemoveId(null)}>
-                <GestureDetector gesture={swipeDown}>
-                  <View className="mb-1 w-full items-center py-3">
-                    <View className="h-1 w-9 rounded-sm bg-neutral-hint" />
-                  </View>
-                </GestureDetector>
+            <View className="gap-1">
+              {participants.map(participant => {
+                const canRemove =
+                  canManage &&
+                  isHostViewing &&
+                  !participant.isSelf &&
+                  participant.role !== 'host'
+                const isExpanded = expandedRemoveId === participant.id
 
-                <View className="px-5 pb-3">
-                  <Text className="text-xl font-extrabold text-ink" numberOfLines={1}>
-                    {chat.title}
-                  </Text>
-                  <Text className="mt-0.5 text-body text-ink-50">
-                    {participants.length} personas
-                  </Text>
-                  {!canManage ? (
-                    <View className="mt-3 flex-row items-center justify-center gap-2 rounded-2xl bg-neutral-softTint px-3 py-2.5">
-                      <Ionicons name="lock-closed" size={14} color={Colors.ink[40]} />
-                      <Text className="text-body text-ink-50">
-                        {strings.chatsTab.readOnlyBanner}
-                      </Text>
-                    </View>
-                  ) : null}
-                </View>
-
-                <ScrollView
-                  className="flex-grow-0"
-                  contentContainerClassName="px-5 pb-4"
-                  showsVerticalScrollIndicator={false}
-                  bounces={false}
-                  keyboardShouldPersistTaps="handled"
-                >
-                  <View className="gap-1">
-                    {participants.map(participant => {
-                      const canRemove =
-                        canManage &&
-                        isHostViewing &&
-                        !participant.isSelf &&
-                        participant.role !== 'host'
-                      const isExpanded = expandedRemoveId === participant.id
-
-                      return (
-                        <Pressable
-                          key={participant.id}
-                          onPress={() => handleParticipantPress(participant)}
-                          className="flex-row items-center gap-3 rounded-2xl px-2 py-2.5"
+                return (
+                  <Pressable
+                    key={participant.id}
+                    onPress={() => handleParticipantPress(participant)}
+                    className="flex-row items-center gap-3 rounded-2xl px-2 py-2.5"
+                  >
+                    {participant.avatarUrl ? (
+                      <Image
+                        source={{ uri: participant.avatarUrl }}
+                        className="h-10 w-10 rounded-full"
+                        cachePolicy="memory-disk"
+                        contentFit="cover"
+                      />
+                    ) : (
+                      <View
+                        className="h-10 w-10 items-center justify-center rounded-full"
+                        style={{ backgroundColor: participant.avatarBg }}
+                      >
+                        <Text
+                          className="text-body font-bold"
+                          style={{ color: participant.avatarText }}
                         >
-                          {participant.avatarUrl ? (
-                            <Image
-                              source={{ uri: participant.avatarUrl }}
-                              className="h-10 w-10 rounded-full"
-                              cachePolicy="memory-disk"
-                              contentFit="cover"
-                            />
-                          ) : (
-                            <View
-                              className="h-10 w-10 items-center justify-center rounded-full"
-                              style={{ backgroundColor: participant.avatarBg }}
-                            >
-                              <Text
-                                className="text-body font-bold"
-                                style={{ color: participant.avatarText }}
-                              >
-                                {participant.initials}
-                              </Text>
-                            </View>
-                          )}
+                          {participant.initials}
+                        </Text>
+                      </View>
+                    )}
 
-                          <View className="min-w-0 flex-1 flex-row items-center gap-2">
-                            <Text
-                              className="shrink text-lead font-semibold text-ink"
-                              numberOfLines={1}
-                            >
-                              {participant.isSelf
-                                ? `${participant.name} (tú)`
-                                : participant.name}
-                            </Text>
-                            {participant.role === 'host' ? (
-                              <View className="shrink-0 rounded-full bg-tone-orangeDark px-2.5 py-1">
-                                <Text className="text-label font-bold text-white">
-                                  {strings.chatsTab.hostBadge}
-                                </Text>
-                              </View>
-                            ) : null}
-                          </View>
+                    <View className="min-w-0 flex-1 flex-row items-center gap-2">
+                      <Text
+                        className="shrink text-lead font-semibold text-ink"
+                        numberOfLines={1}
+                      >
+                        {participant.isSelf
+                          ? `${participant.name} (tú)`
+                          : participant.name}
+                      </Text>
+                      {participant.role === 'host' ? (
+                        <View className="shrink-0 rounded-full bg-tone-orangeDark px-2.5 py-1">
+                          <Text className="text-label font-bold text-white">
+                            {strings.chatsTab.hostBadge}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
 
-                          {canRemove ? (
-                            isExpanded ? (
-                              <Pressable
-                                onPress={() => confirmRemove(participant)}
-                                hitSlop={8}
-                              >
-                                <Text className="text-body font-semibold text-danger">
-                                  {strings.chatsTab.removeMemberAction}
-                                </Text>
-                              </Pressable>
-                            ) : (
-                              <MoreButton
-                                onPress={() => setExpandedRemoveId(participant.id)}
-                                accessibilityLabel={strings.moderation.moreActions}
-                                color={Colors.ink.DEFAULT}
-                              />
-                            )
-                          ) : null}
+                    {canRemove ? (
+                      isExpanded ? (
+                        <Pressable
+                          onPress={() => confirmRemove(participant)}
+                          hitSlop={8}
+                        >
+                          <Text className="text-body font-semibold text-danger">
+                            {strings.chatsTab.removeMemberAction}
+                          </Text>
                         </Pressable>
+                      ) : (
+                        <MoreButton
+                          onPress={() => setExpandedRemoveId(participant.id)}
+                          accessibilityLabel={strings.moderation.moreActions}
+                          color={Colors.ink.DEFAULT}
+                        />
                       )
-                    })}
-                  </View>
-                </ScrollView>
+                    ) : null}
+                  </Pressable>
+                )
+              })}
+            </View>
+          </ScrollView>
 
-                {showDeleteButton ? (
-                  <View className="px-5 pb-8 pt-2">
-                    <Pressable
-                      onPress={() => {
-                        setExpandedRemoveId(null)
-                        confirmDeletePlan()
-                      }}
-                      className="w-full items-center rounded-full bg-danger py-[15px]"
-                    >
-                      <Text className="text-body font-bold text-white">
-                        {strings.chatsTab.deletePlanAction}
-                      </Text>
-                    </Pressable>
-                  </View>
-                ) : showLeaveButton ? (
-                  <View className="px-5 pb-8 pt-2">
-                    <Pressable
-                      onPress={() => {
-                        setExpandedRemoveId(null)
-                        confirmLeave()
-                      }}
-                      className="w-full items-center rounded-full bg-buttons-brown py-[15px]"
-                    >
-                      <Text className="text-body font-bold text-white">
-                        {strings.chatsTab.leaveAction}
-                      </Text>
-                    </Pressable>
-                  </View>
-                ) : (
-                  <View className="pb-6" />
-                )}
+          {showDeleteButton ? (
+            <View className="px-5 pb-8 pt-2">
+              <Pressable
+                onPress={() => {
+                  setExpandedRemoveId(null)
+                  confirmDeletePlan()
+                }}
+                className="w-full items-center rounded-full bg-danger py-[15px]"
+              >
+                <Text className="text-body font-bold text-white">
+                  {strings.chatsTab.deletePlanAction}
+                </Text>
               </Pressable>
-            ) : (
-              <GestureDetector gesture={swipeBack}>
-                <View>
-                <GestureDetector gesture={swipeDown}>
-                  <View className="mb-1 w-full items-center py-3">
-                    <View className="h-1 w-9 rounded-sm bg-neutral-hint" />
-                  </View>
-                </GestureDetector>
+            </View>
+          ) : showLeaveButton ? (
+            <View className="px-5 pb-8 pt-2">
+              <Pressable
+                onPress={() => {
+                  setExpandedRemoveId(null)
+                  confirmLeave()
+                }}
+                className="w-full items-center rounded-full bg-buttons-brown py-[15px]"
+              >
+                <Text className="text-body font-bold text-white">
+                  {strings.chatsTab.leaveAction}
+                </Text>
+              </Pressable>
+            </View>
+          ) : (
+            <View className="pb-6" />
+          )}
+        </Pressable>
+      ) : (
+        <GestureDetector gesture={swipeBack}>
+          <View>
 
-                {selectedUserId ? (
-                  <PublicProfileView
-                    key={selectedUserId}
-                    userId={selectedUserId}
-                    showModerationActions={!!selectedParticipant && !selectedParticipant.isSelf}
-                    onBlockChange={onBlockChange}
-                    headerLeft={
-                      <Pressable onPress={goBackToList} hitSlop={8}>
-                        <Ionicons name="chevron-back" size={22} color={Colors.black[400]} />
-                      </Pressable>
-                    }
-                  />
-                ) : null}
-                </View>
-              </GestureDetector>
-            )}
-          </Animated.View>
-        </Animated.View>
-      </GestureHandlerRootView>
-    </Modal>
+          {selectedUserId ? (
+            <PublicProfileView
+              key={selectedUserId}
+              userId={selectedUserId}
+              showModerationActions={!!selectedParticipant && !selectedParticipant.isSelf}
+              onBlockChange={onBlockChange}
+              headerLeft={
+                <Pressable onPress={goBackToList} hitSlop={8}>
+                  <Ionicons name="chevron-back" size={22} color={Colors.black[400]} />
+                </Pressable>
+              }
+            />
+          ) : null}
+          </View>
+        </GestureDetector>
+      )}
+    </BottomSheet>
   )
 }

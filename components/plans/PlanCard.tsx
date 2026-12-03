@@ -7,7 +7,7 @@ import {
 } from '@/components/plans/JoinButtonLabel'
 import { PlanDetailModal, PlanWindowView } from '@/components/plans/PlanDetailModal'
 import { getActivityMeta } from '@/constants/activityMeta'
-import { EASE_OUT, PRESS_IN_MS, PRESS_OUT_MS, PRESS_SCALE, STATE_SWAP_MS, EASE_OUT_CSS } from '@/constants/motion'
+import { EASE_OUT, PRESS_IN_MS, PRESS_OUT_MS, PRESS_SCALE, STATE_SWAP_MS, EASE_OUT_CSS, HEART_POP_SCALE, HEART_POP_UP_MS, HEART_POP_SETTLE_MS } from '@/constants/motion'
 import { strings } from '@/constants/strings'
 import { FounderMark } from '@/components/profile/FounderMark'
 import { PLAN_PEEK_HOLD_MS } from '@/lib/env_reader'
@@ -36,8 +36,6 @@ import { scheduleOnRN } from 'react-native-worklets'
 
 /** Lets a button inside the card claim the touch before the card starts sinking. */
 const CARD_PRESS_DELAY_MS = 40
-/** How far the heart grows when liking, before settling. */
-const HEART_POP_SCALE = 1.18
 
 interface Props {
   plan: Plan
@@ -191,8 +189,8 @@ export function PlanCard({ plan, onJoin, onCancelRequest, onPeekStart, onPeekEnd
     // Liking pops the heart once; unliking just switches back.
     if (!likedNow && !reducedMotion) {
       heartScale.value = withSequence(
-        withTiming(HEART_POP_SCALE, { duration: 90, easing: EASE_OUT }),
-        withTiming(1, { duration: 160, easing: EASE_OUT }),
+        withTiming(HEART_POP_SCALE, { duration: HEART_POP_UP_MS, easing: EASE_OUT }),
+        withTiming(1, { duration: HEART_POP_SETTLE_MS, easing: EASE_OUT }),
       )
     }
     toggleLike()

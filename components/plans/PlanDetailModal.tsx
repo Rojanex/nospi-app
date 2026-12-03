@@ -12,7 +12,7 @@ import {
   joinStateLabel,
 } from '@/components/plans/JoinButtonLabel'
 import { getActivityMeta } from '@/constants/activityMeta'
-import { EASE_OUT, PRESS_IN_MS, PRESS_OUT_MS, PRESS_SCALE, SWAP_FADE_MS, STATE_SWAP_MS, EASE_OUT_CSS } from '@/constants/motion'
+import { EASE_OUT, PRESS_IN_MS, PRESS_OUT_MS, PRESS_SCALE, SWAP_FADE_MS, STATE_SWAP_MS, EASE_OUT_CSS, WINDOW_ENTER_MS, WINDOW_EXIT_MS } from '@/constants/motion'
 import { strings } from '@/constants/strings'
 import { HELD_DETAIL_CHAT_MESSAGES, PLAN_PEEK_HOLD_MS } from '@/lib/env_reader'
 import { refreshAfterBlockChange, type ReportTarget } from '@/lib/moderation/api'
@@ -43,8 +43,6 @@ import Animated, {
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 
-const ENTER_MS = 200
-const EXIT_MS = 160
 /** The window grows from this scale on open and shrinks back to it on close (never from 0). */
 const CARD_START_SCALE = 0.94
 /** Detail ↔ chat inside the window: a short crossfade instead of a jump. */
@@ -172,9 +170,9 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
       backdropOpacity.value = 0
       cardOpacity.value = 0
       cardScale.value = startScale
-      backdropOpacity.value = withTiming(1, { duration: ENTER_MS, easing: EASE_OUT })
-      cardOpacity.value = withTiming(1, { duration: ENTER_MS, easing: EASE_OUT })
-      cardScale.value = withTiming(1, { duration: ENTER_MS, easing: EASE_OUT })
+      backdropOpacity.value = withTiming(1, { duration: WINDOW_ENTER_MS, easing: EASE_OUT })
+      cardOpacity.value = withTiming(1, { duration: WINDOW_ENTER_MS, easing: EASE_OUT })
+      cardScale.value = withTiming(1, { duration: WINDOW_ENTER_MS, easing: EASE_OUT })
     }, [visible, backdropOpacity, cardOpacity, cardScale, startScale])
 
     const backdropStyle = useAnimatedStyle(() => ({
@@ -190,11 +188,11 @@ export const PlanDetailModal = forwardRef<PlanDetailModalHandle, PlanDetailModal
       if (closingRef.current) return
       closingRef.current = true
       setMenuOpen(false)
-      backdropOpacity.value = withTiming(0, { duration: EXIT_MS, easing: EASE_OUT })
-      cardOpacity.value = withTiming(0, { duration: EXIT_MS, easing: EASE_OUT })
+      backdropOpacity.value = withTiming(0, { duration: WINDOW_EXIT_MS, easing: EASE_OUT })
+      cardOpacity.value = withTiming(0, { duration: WINDOW_EXIT_MS, easing: EASE_OUT })
       cardScale.value = withTiming(
         startScale,
-        { duration: EXIT_MS, easing: EASE_OUT },
+        { duration: WINDOW_EXIT_MS, easing: EASE_OUT },
         finished => {
           if (finished) scheduleOnRN(handleClosed)
         },

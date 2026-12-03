@@ -4,57 +4,31 @@ import { NewPlanSheet } from '@/components/plans/NewPlanSheet'
 import { strings } from '@/constants/strings'
 import { usePendingRequestsBadge } from '@/lib/chats/usePendingRequestsBadge'
 import { Tabs } from 'expo-router'
+import { SheetHandle, useSheetMotion } from '@/components/ui/BottomSheet'
 import React, { useMemo, useState } from 'react'
-import { Dimensions, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-  withTiming,
-} from 'react-native-reanimated'
-import { scheduleOnRN } from 'react-native-worklets'
+import Animated, { useSharedValue } from 'react-native-reanimated'
 
-const SCREEN_HEIGHT = Dimensions.get('window').height
 const SCROLL_TOP_EPSILON = 1
 const DISMISS_PULL_THRESHOLD = 8
 
 const _Layout = () => {
   const [showNewPlanSheet, setShowNewPlanSheet] = useState(false)
-  const translateY = useSharedValue(SCREEN_HEIGHT)
-  const overlayOpacity = useSharedValue(0)
+  const sheet = useSheetMotion(() => setShowNewPlanSheet(false))
   const scrollOffset = useSharedValue(0)
   const pickerOpen = useSharedValue(0)
   const touchStartY = useSharedValue(0)
   // Host: pending join requests on the Chats tab (React Navigation's badge fades and scales in).
   const pendingRequests = usePendingRequestsBadge()
 
-  const sheetStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }],
-  }))
-
-  const overlayStyle = useAnimatedStyle(() => ({
-    opacity: overlayOpacity.value,
-  }))
-
   const openSheet = () => {
     scrollOffset.value = 0
     pickerOpen.value = 0
     setShowNewPlanSheet(true)
-    translateY.value = withSpring(0, { stiffness: 300 })
-    overlayOpacity.value = withTiming(1, { duration: 240 })
+    sheet.open()
   }
 
-  const closeSheet = () => {
-    translateY.value = withTiming(SCREEN_HEIGHT, {
-      duration: 280,
-      easing: Easing.out(Easing.cubic),
-    }, (finished) => {
-      if (finished) scheduleOnRN(setShowNewPlanSheet, false)
-    })
-    overlayOpacity.value = withTiming(0, { duration: 280 })
-  }
+  const closeSheet = sheet.close
 
   const nativeScrollGesture = useMemo(() => Gesture.Native(), [])
 
@@ -89,17 +63,12 @@ const _Layout = () => {
           }
         })
         .onUpdate((e) => {
-          if (e.translationY > 0) {
-            translateY.value = e.translationY
-          }
+          sheet.dragTo(e.translationY)
         })
         .onEnd((e) => {
-          if (e.translationY > 120 || e.velocityY > 800) {
-            scheduleOnRN(closeSheet)
-          } else {
-            translateY.value = withSpring(0, { stiffness: 200 })
-          }
+          sheet.release(e.translationY, e.velocityY)
         }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [nativeScrollGesture],
   )
 
@@ -180,16 +149,14 @@ const _Layout = () => {
       {showNewPlanSheet && (
         <Animated.View
           className="absolute inset-0 flex-1 bg-black/40 justify-end"
-          style={overlayStyle}
+          style={sheet.overlayStyle}
         >
           <GestureDetector gesture={swipeDown}>
             <Animated.View
               className="bg-primary-200 rounded-t-3xl h-[92%] w-full pt-3"
-              style={sheetStyle}
+              style={sheet.sheetStyle}
             >
-              <View className="mb-0 w-full items-center py-2.5">
-                <View className="h-1 w-9 rounded-sm bg-neutral-hint" />
-              </View>
+              <SheetHandle className="mb-0 py-2.5" />
               <NewPlanSheet
                 onClose={closeSheet}
                 scrollOffset={scrollOffset}

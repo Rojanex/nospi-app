@@ -7,6 +7,7 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated'
+import { SKELETON_PULSE_MS } from '@/constants/motion'
 
 type PlanCardSkeletonProps = {
   pulse?: boolean
@@ -20,7 +21,7 @@ export function PlanCardSkeleton({ pulse = false }: PlanCardSkeletonProps) {
       opacity.value = 1
       return
     }
-    opacity.value = withRepeat(withTiming(0.5, { duration: 800 }), -1, true)
+    opacity.value = withRepeat(withTiming(0.5, { duration: SKELETON_PULSE_MS }), -1, true)
   }, [opacity, pulse])
 
   const pulseStyle = useAnimatedStyle(() => ({

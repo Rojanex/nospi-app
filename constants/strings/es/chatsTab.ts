@@ -23,6 +23,7 @@ export const chatsTab = {
   emptyArchived: 'Todavía no has archivado ningún parche',
   notFoundChat: 'Chat no encontrado',
   loadError: 'No pudimos cargar tus planes. Intenta de nuevo.',
+  peopleCount: (n: number) => (n === 1 ? '1 persona' : `${n} personas`),
   sendingTimeLabel: 'Ahora',
   newParticipantFallback: 'Nuevo participante',
   newMessagesBadge: (n: number) =>

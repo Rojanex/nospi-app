@@ -1,5 +1,5 @@
 import { Colors } from '@/assets/constants/Colors'
-import { stateSwapEnter } from '@/constants/motion'
+import { stateSwapEnter, ROW_SNAP_SPRING } from '@/constants/motion'
 import { ACTIVITY_META } from '@/constants/activityMeta'
 import { isChatArchived, isPlanActive, isPlanExpired } from '@/constants/planStatus'
 import { strings } from '@/constants/strings'
@@ -19,7 +19,6 @@ import { scheduleOnRN } from 'react-native-worklets'
 
 const ACTION_WIDTH = 78
 const OPEN_X = -ACTION_WIDTH
-const SPRING = { damping: 20, stiffness: 200 }
 
 type SwipeAction = {
   label: string
@@ -189,7 +188,7 @@ function SwipeableRow({ action, isOpen, onOpenChange, onPress, children }: Swipe
   useEffect(() => {
     isOpenRef.current = isOpen
     if (!isOpen) {
-      translateX.value = withSpring(0, SPRING)
+      translateX.value = withSpring(0, ROW_SNAP_SPRING)
     }
   }, [isOpen, translateX])
 
@@ -226,9 +225,12 @@ function SwipeableRow({ action, isOpen, onOpenChange, onPress, children }: Swipe
       const next = dragStartX.value + e.translationX
       translateX.value = Math.min(0, Math.max(OPEN_X, next))
     })
-    .onEnd(() => {
+    .onEnd(e => {
       const shouldOpen = translateX.value < OPEN_X / 2
-      translateX.value = withSpring(shouldOpen ? OPEN_X : 0, SPRING)
+      translateX.value = withSpring(shouldOpen ? OPEN_X : 0, {
+        ...ROW_SNAP_SPRING,
+        velocity: e.velocityX,
+      })
       scheduleOnRN(setOpen, shouldOpen)
     })
 

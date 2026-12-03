@@ -27,7 +27,7 @@ export const NOTICE_RISE_PX = 8
 export const ROW_LEAVE_MS = 200
 
 /** Sheets that follow a finger use a spring (animate-expo table). */
-export const SHEET_SPRING = { duration: 300, dampingRatio: 0.8 } as const
+export const SHEET_SPRING = { duration: 450, dampingRatio: 0.9 } as const
 
 /** Reanimated CSS transitions only take predefined names here; at 180ms on a color it's indistinguishable. */
 export const EASE_OUT_CSS = 'ease-out'
@@ -52,3 +52,27 @@ export const NOTICE_ENTER = FadeInDown.duration(NOTICE_ENTER_MS)
   .easing(EASE_OUT)
   .withInitialValues({ opacity: 0, transform: [{ translateY: -NOTICE_RISE_PX }] })
 export const NOTICE_EXIT = FadeOut.duration(NOTICE_EXIT_MS).easing(EASE_OUT)
+
+/** Bottom sheets: background fade, close, and how far or fast a drag must go to dismiss. */
+export const SHEET_OVERLAY_MS = 240
+export const SHEET_CLOSE_MS = 260
+export const SHEET_DISMISS_DISTANCE = 120
+export const SHEET_DISMISS_VELOCITY = 800
+
+/** Floating window (plan detail / chat peek): enters a bit slower than it leaves. */
+export const WINDOW_ENTER_MS = 200
+export const WINDOW_EXIT_MS = 160
+
+/** Liking a plan: the heart grows, then settles. */
+export const HEART_POP_SCALE = 1.18
+export const HEART_POP_UP_MS = 90
+export const HEART_POP_SETTLE_MS = 160
+
+/** A row snapping open or closed after a swipe (keeps the finger's speed). */
+export const ROW_SNAP_SPRING = { duration: 400, dampingRatio: 0.8 } as const
+
+/** Content that reacts to the keyboard appearing (about the keyboard's own pace). */
+export const KEYBOARD_FOLLOW_MS = 250
+
+/** Loading skeleton pulse (one way; it repeats back and forth). */
+export const SKELETON_PULSE_MS = 800

@@ -8,6 +8,8 @@ import { Text, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
+import { EASE_OUT, PRESS_OUT_MS, PRESS_SCALE } from '@/constants/motion'
+import { PLAN_PEEK_HOLD_MS } from '@/lib/env_reader'
 
 type MessageBubbleProps = {
   message: ChatMessage
@@ -47,10 +49,11 @@ export function MessageBubble({
     () =>
       Gesture.LongPress()
         .enabled(!!onLongPress)
-        .minDuration(350)
+        .minDuration(PLAN_PEEK_HOLD_MS)
         .maxDistance(12)
         .onBegin(() => {
-          scale.value = withTiming(0.96, { duration: 150 })
+          // Sinks over the whole hold (deliberate), comes back fast (response).
+          scale.value = withTiming(PRESS_SCALE, { duration: PLAN_PEEK_HOLD_MS, easing: EASE_OUT })
         })
         .onStart(e => {
           scheduleOnRN(
@@ -62,7 +65,7 @@ export function MessageBubble({
           )
         })
         .onFinalize(() => {
-          scale.value = withTiming(1, { duration: 150 })
+          scale.value = withTiming(1, { duration: PRESS_OUT_MS, easing: EASE_OUT })
         }),
     [onLongPress, openMenu, scale, bubbleWidth, bubbleHeight],
   )

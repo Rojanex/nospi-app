@@ -16,6 +16,7 @@ import {
 } from 'react-native'
 import Animated, { useSharedValue, useAnimatedStyle, withTiming } from 'react-native-reanimated'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { EASE_OUT, KEYBOARD_FOLLOW_MS } from '@/constants/motion'
 
 export default function Name() {
   const [name, setName] = useState('')
@@ -27,11 +28,11 @@ export default function Name() {
   useEffect(() => {
     const show = Keyboard.addListener('keyboardDidShow', () => {
       setKeyboardVisible(true)
-      progress.value = withTiming(1, { duration: 400 })
+      progress.value = withTiming(1, { duration: KEYBOARD_FOLLOW_MS, easing: EASE_OUT })
     })
     const hide = Keyboard.addListener('keyboardDidHide', () => {
       setKeyboardVisible(false)
-      progress.value = withTiming(0, { duration: 400 })
+      progress.value = withTiming(0, { duration: KEYBOARD_FOLLOW_MS, easing: EASE_OUT })
     })
 
     return () => {

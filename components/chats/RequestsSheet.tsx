@@ -2,34 +2,15 @@ import { Colors } from '@/assets/constants/Colors'
 import { FounderMark } from '@/components/profile/FounderMark'
 import { PublicProfileSheet } from '@/components/profile/PublicProfileSheet'
 import { joinStateColors } from '@/components/plans/JoinButtonLabel'
-import {
-  EASE_OUT,
-  PRESS_SCALE,
-  ROW_LEAVE_MS,
-  SHEET_SPRING,
-  stateSwapEnter,
-} from '@/constants/motion'
+import { BottomSheet } from '@/components/ui/BottomSheet'
+import { EASE_OUT, PRESS_SCALE, ROW_LEAVE_MS, stateSwapEnter } from '@/constants/motion'
 import { strings } from '@/constants/strings'
 import { JoinRequest } from '@/lib/chats/api'
 import { DECLINE_UNDO_MS } from '@/lib/env_reader'
 import { Image } from 'expo-image'
 import React, { useEffect, useRef, useState } from 'react'
-import { Dimensions, Modal, Pressable, ScrollView, Text, View } from 'react-native'
-import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
-import Animated, {
-  FadeOut,
-  LinearTransition,
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withSpring,
-  withTiming,
-} from 'react-native-reanimated'
-import { scheduleOnRN } from 'react-native-worklets'
-
-const SCREEN_HEIGHT = Dimensions.get('window').height
-const DISMISS_DISTANCE = 120
-const DISMISS_VELOCITY = 800
+import { Pressable, ScrollView, Text, View } from 'react-native'
+import Animated, { FadeOut, LinearTransition, useReducedMotion } from 'react-native-reanimated'
 
 type RequestsSheetProps = {
   visible: boolean
@@ -56,8 +37,6 @@ export function RequestsSheet({
   onUndoDecline,
 }: RequestsSheetProps) {
   const reducedMotion = useReducedMotion()
-  const translateY = useSharedValue(SCREEN_HEIGHT)
-  const overlayOpacity = useSharedValue(0)
   /** Rows answered here and hidden until the parent's list catches up. */
   const [answeredIds, setAnsweredIds] = useState<Set<string>>(new Set())
   /** Declined rows still offering "deshacer". */
@@ -73,43 +52,13 @@ export function RequestsSheet({
     setAnsweredIds(new Set())
     setUndoIds(new Set())
     setApprovedIds(new Set())
-    translateY.value = SCREEN_HEIGHT
-    overlayOpacity.value = 0
-    translateY.value = reducedMotion ? 0 : withSpring(0, SHEET_SPRING)
-    overlayOpacity.value = withTiming(1, { duration: 240, easing: EASE_OUT })
-  }, [visible, translateY, overlayOpacity, reducedMotion])
+  }, [visible])
 
   useEffect(() => {
     const timers = undoTimers.current
     return () => timers.forEach(clearTimeout)
   }, [])
 
-  function closeSheet() {
-    translateY.value = withTiming(
-      SCREEN_HEIGHT,
-      { duration: 260, easing: EASE_OUT },
-      finished => {
-        if (finished) scheduleOnRN(onClose)
-      },
-    )
-    overlayOpacity.value = withTiming(0, { duration: 260, easing: EASE_OUT })
-  }
-
-  const swipeDown = Gesture.Pan()
-    .activeOffsetY(8)
-    .onUpdate(e => {
-      translateY.value = Math.max(0, e.translationY)
-    })
-    .onEnd(e => {
-      if (e.translationY > DISMISS_DISTANCE || e.velocityY > DISMISS_VELOCITY) {
-        scheduleOnRN(closeSheet)
-      } else {
-        translateY.value = withSpring(0, { ...SHEET_SPRING, velocity: e.velocityY })
-      }
-    })
-
-  const sheetStyle = useAnimatedStyle(() => ({ transform: [{ translateY: translateY.value }] }))
-  const overlayStyle = useAnimatedStyle(() => ({ opacity: overlayOpacity.value }))
 
   function setHas(setter: typeof setAnsweredIds, id: string, has: boolean) {
     setter(current => {
@@ -170,76 +119,68 @@ export function RequestsSheet({
   const swapIn = reducedMotion ? undefined : stateSwapEnter
 
   return (
-    <Modal visible={visible} transparent animationType="none" statusBarTranslucent onRequestClose={closeSheet}>
-      <GestureHandlerRootView style={{ flex: 1 }}>
-        <Animated.View className="flex-1 justify-end bg-black/40" style={overlayStyle}>
-          <Pressable className="absolute inset-0" onPress={closeSheet} />
-          <Animated.View className="max-h-[80%] w-full rounded-t-3xl bg-primary-200 pb-8 pt-3" style={sheetStyle}>
-            <GestureDetector gesture={swipeDown}>
-              <View>
-                <View className="mb-1 w-full items-center py-3">
-                  <View className="h-1 w-9 rounded-sm bg-neutral-hint" />
-                </View>
-                <View className="px-5 pb-3">
-                  <Text className="text-xl font-extrabold text-ink" numberOfLines={1}>
-                    {strings.chatsTab.requestsSheetTitle}
-                  </Text>
-                  <Text className="mt-0.5 text-body text-ink-50" numberOfLines={1}>
-                    {title}
-                  </Text>
-                  {full ? (
-                    <Text className="mt-2 text-body font-semibold text-ink-50">
-                      {strings.chatsTab.approveBlockedFull}
-                    </Text>
-                  ) : null}
-                </View>
-              </View>
-            </GestureDetector>
+    <BottomSheet
+      visible={visible}
+      onClose={onClose}
+      className="pb-8"
+      header={
+        <View className="px-5 pb-3">
+          <Text className="text-xl font-extrabold text-ink" numberOfLines={1}>
+            {strings.chatsTab.requestsSheetTitle}
+          </Text>
+          <Text className="mt-0.5 text-body text-ink-50" numberOfLines={1}>
+            {title}
+          </Text>
+          {full ? (
+            <Text className="mt-2 text-body font-semibold text-ink-50">
+              {strings.chatsTab.approveBlockedFull}
+            </Text>
+          ) : null}
+        </View>
+      }
+    >
+      <ScrollView
+        className="flex-grow-0"
+        contentContainerClassName="gap-1 px-5 pb-2"
+        showsVerticalScrollIndicator={false}
+      >
+        {visibleRequests.length === 0 ? (
+          <Text className="py-6 text-center text-body text-ink-40">
+            {strings.chatsTab.requestsEmpty}
+          </Text>
+        ) : null}
 
-            <ScrollView
-              className="flex-grow-0"
-              contentContainerClassName="gap-1 px-5 pb-2"
-              showsVerticalScrollIndicator={false}
-            >
-              {visibleRequests.length === 0 ? (
-                <Text className="py-6 text-center text-body text-ink-40">
-                  {strings.chatsTab.requestsEmpty}
+        {visibleRequests.map(request => (
+          <Animated.View key={request.userId} layout={rowLayout} exiting={rowExit}>
+            {undoIds.has(request.userId) ? (
+              <Animated.View
+                entering={swapIn}
+                className="min-h-[60px] flex-row items-center gap-3 rounded-2xl bg-neutral-softTint px-3 py-2.5"
+              >
+                <Text className="min-w-0 flex-1 text-body text-ink-60" numberOfLines={2}>
+                  {strings.chatsTab.declinedUndoRow(request.name)}
                 </Text>
-              ) : null}
-
-              {visibleRequests.map(request => (
-                <Animated.View key={request.userId} layout={rowLayout} exiting={rowExit}>
-                  {undoIds.has(request.userId) ? (
-                    <Animated.View
-                      entering={swapIn}
-                      className="min-h-[60px] flex-row items-center gap-3 rounded-2xl bg-neutral-softTint px-3 py-2.5"
-                    >
-                      <Text className="min-w-0 flex-1 text-body text-ink-60" numberOfLines={2}>
-                        {strings.chatsTab.declinedUndoRow(request.name)}
-                      </Text>
-                      <Pressable onPress={() => void handleUndo(request)} hitSlop={10}>
-                        <Text className="text-body font-bold text-buttons-orange">
-                          {strings.chatsTab.undo}
-                        </Text>
-                      </Pressable>
-                    </Animated.View>
-                  ) : (
-                    <RequestRow
-                      request={request}
-                      approveDisabled={full}
-                      onOpenProfile={() => setProfileUserId(request.userId)}
-                      onApprove={() => void handleApprove(request)}
-                      onDecline={() => void handleDecline(request)}
-                    />
-                  )}
-                </Animated.View>
-              ))}
-            </ScrollView>
+                <Pressable onPress={() => void handleUndo(request)} hitSlop={10}>
+                  <Text className="text-body font-bold text-buttons-orange">
+                    {strings.chatsTab.undo}
+                  </Text>
+                </Pressable>
+              </Animated.View>
+            ) : (
+              <RequestRow
+                request={request}
+                approveDisabled={full}
+                onOpenProfile={() => setProfileUserId(request.userId)}
+                onApprove={() => void handleApprove(request)}
+                onDecline={() => void handleDecline(request)}
+              />
+            )}
           </Animated.View>
-        </Animated.View>
-        <PublicProfileSheet userId={profileUserId} onClose={() => setProfileUserId(null)} />
-      </GestureHandlerRootView>
-    </Modal>
+        ))}
+      </ScrollView>
+      {/* Inside the sheet's Modal so iOS stacks the profile on top of it. */}
+      <PublicProfileSheet userId={profileUserId} onClose={() => setProfileUserId(null)} />
+    </BottomSheet>
   )
 }
 
