@@ -159,7 +159,7 @@ const _Layout = () => {
             },
             tabBarAccessibilityLabel:
               pendingRequests > 0
-                ? `${strings.tabs.chats}, ${strings.losMios.requestsTabA11y(pendingRequests)}`
+                ? `${strings.tabs.chats}, ${strings.chatsTab.requestsTabA11y(pendingRequests)}`
                 : strings.tabs.chats,
             tabBarIcon: ({ color, size }) => (
               <Icon name="planesList" size={size} color={color} />

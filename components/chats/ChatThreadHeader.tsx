@@ -83,7 +83,7 @@ export function ChatThreadHeader({ item, onBack, onPressMembers }: ChatThreadHea
               {item.title}
             </Text>
             <Text style={{ marginTop: 2, fontSize: FontSize.caption, color: Colors.ink[50] }}>
-              {strings.losMios.threadSubtitle(item.memberCount, item.timeLabel)}
+              {strings.chatsTab.threadSubtitle(item.memberCount, item.timeLabel)}
             </Text>
           </View>
         </Pressable>
@@ -99,7 +99,7 @@ export function ChatThreadHeader({ item, onBack, onPressMembers }: ChatThreadHea
             }}
           >
             <Text style={{ fontSize: FontSize.label, fontWeight: '700', color: Colors.white }}>
-              {strings.losMios.hostBadge}
+              {strings.chatsTab.hostBadge}
             </Text>
           </View>
         ) : expired ? (

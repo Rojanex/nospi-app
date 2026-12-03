@@ -1,4 +1,4 @@
-import { Easing, withTiming } from 'react-native-reanimated'
+import { Easing, FadeInDown, FadeOut, withTiming } from 'react-native-reanimated'
 
 /**
  * Shared motion values (from the emil-design-eng / animate-expo skills).
@@ -46,3 +46,9 @@ export function stateSwapEnter() {
     },
   }
 }
+
+/** Floating notices: drop in a little from the top, fade out. Used as entering/exiting. */
+export const NOTICE_ENTER = FadeInDown.duration(NOTICE_ENTER_MS)
+  .easing(EASE_OUT)
+  .withInitialValues({ opacity: 0, transform: [{ translateY: -NOTICE_RISE_PX }] })
+export const NOTICE_EXIT = FadeOut.duration(NOTICE_EXIT_MS).easing(EASE_OUT)

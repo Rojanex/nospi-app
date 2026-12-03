@@ -1,20 +1,13 @@
 import { supabase } from '@/lib/supabase'
 import * as SecureStore from 'expo-secure-store'
 
-/**
- * Hints shown once per user on this phone (self-dismissing bubbles). Stored in SecureStore:
- * on iOS that's the Keychain, which survives uninstalling.
- */
+/** Once per user per phone. iOS: Keychain, survives uninstall (`xcrun simctl keychain booted reset`). */
 export type OneTimeHintKey = 'first_join_request' | 'chat_heads_up'
 
 const STORAGE_PREFIX = 'nospi_hint_seen_'
 
 const claimedThisSession = new Set<string>()
 
-/**
- * Returns true exactly once per user on this phone: the first caller gets it and the hint is
- * marked as seen. Every other caller (in this session or later ones) gets false.
- */
 export async function claimOneTimeHint(key: OneTimeHintKey): Promise<boolean> {
   const { data } = await supabase.auth.getSession()
   const userId = data.session?.user.id

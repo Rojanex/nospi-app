@@ -25,7 +25,7 @@ export default function ArchivedChats() {
       setChats(data)
     } catch (err) {
       console.error('[archived] load', err)
-      setError(strings.losMios.loadError)
+      setError(strings.chatsTab.loadError)
     }
   }, [])
 
@@ -64,7 +64,7 @@ export default function ArchivedChats() {
       setOpenSwipeId(current => (current === id ? null : current))
     } catch (err) {
       console.error('[archived] unarchive', err)
-      setError(strings.losMios.loadError)
+      setError(strings.chatsTab.loadError)
     }
   }
 
@@ -98,7 +98,7 @@ export default function ArchivedChats() {
         >
           <Ionicons name="chevron-back" size={24} color={Colors.ink.DEFAULT} />
         </Pressable>
-        <Text className="text-xl font-bold text-ink">{strings.losMios.archivedSection}</Text>
+        <Text className="text-xl font-bold text-ink">{strings.chatsTab.archivedSection}</Text>
       </View>
 
       <ScrollView
@@ -112,10 +112,10 @@ export default function ArchivedChats() {
 
         {archivedChats.length === 0 ? (
           <View className="items-center py-12">
-            <Text className="text-body text-ink-40">{strings.losMios.emptyArchived}</Text>
+            <Text className="text-body text-ink-40">{strings.chatsTab.emptyArchived}</Text>
           </View>
         ) : (
-          <ChatSection label={strings.losMios.archivedSection} locked>
+          <ChatSection label={strings.chatsTab.archivedSection} locked>
             {archivedChats.map(item => (
               <ChatRow
                 key={item.id}

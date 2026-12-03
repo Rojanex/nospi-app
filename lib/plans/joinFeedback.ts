@@ -3,10 +3,7 @@ import { claimOneTimeHint } from '@/lib/hints/oneTimeHint'
 import { PlanFullError } from '@/lib/plans/lifecycle'
 import { showNotice } from '@/lib/ui/notice'
 
-/**
- * After a request goes out. The button already says "pendiente"; the first time ever we also
- * explain what happens next. Repeating it every time would be noise.
- */
+/** Explained only the first time; the button already says "pendiente". */
 export function noticeRequestSent(hostName: string): void {
   void claimOneTimeHint('first_join_request').then(first => {
     if (first) showNotice(strings.plansFeed.firstRequestNotice(hostName))

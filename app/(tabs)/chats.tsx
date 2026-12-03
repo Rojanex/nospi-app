@@ -64,7 +64,7 @@ export default function Chats() {
     } catch (err) {
       if (!background) {
         console.error('[chats] load', err)
-        setError(strings.losMios.loadError)
+        setError(strings.chatsTab.loadError)
       }
     }
   }, [])
@@ -205,7 +205,7 @@ export default function Chats() {
       setOpenSwipeId(current => (current === id ? null : current))
     } catch (err) {
       console.error('[chats] leave', err)
-      setError(strings.losMios.loadError)
+      setError(strings.chatsTab.loadError)
     }
   }
 
@@ -233,7 +233,7 @@ export default function Chats() {
       setOpenSwipeId(current => (current === id ? null : current))
     } catch (err) {
       console.error('[chats] archive', err)
-      setError(strings.losMios.loadError)
+      setError(strings.chatsTab.loadError)
     }
   }
 
@@ -273,10 +273,10 @@ export default function Chats() {
       >
         <View className="mb-6 flex-row items-end justify-between gap-3">
           <Text className="text-3xl font-extrabold text-ink">
-            {strings.losMios.title}
+            {strings.chatsTab.title}
           </Text>
           <Text className="pb-1 text-body font-semibold text-buttons-orange">
-            {strings.losMios.activeCount(activeChats.length)}
+            {strings.chatsTab.activeCount(activeChats.length)}
           </Text>
         </View>
 
@@ -285,7 +285,7 @@ export default function Chats() {
         ) : null}
 
         <View className="gap-7">
-          <ChatSection label={strings.losMios.activeSection}>
+          <ChatSection label={strings.chatsTab.activeSection}>
             {activeChats.map(item => (
               <ChatRow
                 key={item.id}
@@ -300,7 +300,7 @@ export default function Chats() {
             ))}
           </ChatSection>
 
-          <ChatSection label={strings.losMios.completedSection} locked>
+          <ChatSection label={strings.chatsTab.completedSection} locked>
             {expiredChats.map(item => (
               <ChatRow
                 key={item.id}

@@ -1,13 +1,6 @@
 import { Plan } from '@/types'
 
-/**
- * What the plan's main button does for the current user (NOS-64):
- * - join: "voy", sends a request
- * - pending: "pendiente", opens the floating chat peek (cancel lives in the … menu)
- * - chat: "chat", opens the real chat (approved members and the host)
- * - full: "lleno", disabled
- * - declined: disabled; declined plans are hidden from the feed but can still show elsewhere
- */
+/** Button states: voy → pendiente → chat. lleno and no se pudo are disabled. */
 export type JoinState = 'join' | 'pending' | 'chat' | 'full' | 'declined'
 
 export function getJoinState(plan: Plan): JoinState {

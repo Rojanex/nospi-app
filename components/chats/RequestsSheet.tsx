@@ -44,11 +44,7 @@ type RequestsSheetProps = {
   onUndoDecline: (request: JoinRequest) => Promise<void>
 }
 
-/**
- * Host's list of pending requests (NOS-64). Answers are optimistic: the row leaves at once
- * (opacity, then the rows below close the gap). "Ahora no" is the only answer that can't be
- * taken back later, so its row turns into "deshacer" for a few seconds before leaving.
- */
+/** Optimistic answers. "Ahora no" can't be undone later, so it offers "deshacer" first. */
 export function RequestsSheet({
   visible,
   onClose,
@@ -186,14 +182,14 @@ export function RequestsSheet({
                 </View>
                 <View className="px-5 pb-3">
                   <Text className="text-xl font-extrabold text-ink" numberOfLines={1}>
-                    {strings.losMios.requestsSheetTitle}
+                    {strings.chatsTab.requestsSheetTitle}
                   </Text>
                   <Text className="mt-0.5 text-body text-ink-50" numberOfLines={1}>
                     {title}
                   </Text>
                   {full ? (
                     <Text className="mt-2 text-body font-semibold text-ink-50">
-                      {strings.losMios.approveBlockedFull}
+                      {strings.chatsTab.approveBlockedFull}
                     </Text>
                   ) : null}
                 </View>
@@ -207,7 +203,7 @@ export function RequestsSheet({
             >
               {visibleRequests.length === 0 ? (
                 <Text className="py-6 text-center text-body text-ink-40">
-                  {strings.losMios.requestsEmpty}
+                  {strings.chatsTab.requestsEmpty}
                 </Text>
               ) : null}
 
@@ -219,11 +215,11 @@ export function RequestsSheet({
                       className="min-h-[60px] flex-row items-center gap-3 rounded-2xl bg-neutral-softTint px-3 py-2.5"
                     >
                       <Text className="min-w-0 flex-1 text-body text-ink-60" numberOfLines={2}>
-                        {strings.losMios.declinedUndoRow(request.name)}
+                        {strings.chatsTab.declinedUndoRow(request.name)}
                       </Text>
                       <Pressable onPress={() => void handleUndo(request)} hitSlop={10}>
                         <Text className="text-body font-bold text-buttons-orange">
-                          {strings.losMios.undo}
+                          {strings.chatsTab.undo}
                         </Text>
                       </Pressable>
                     </Animated.View>
@@ -263,7 +259,7 @@ function RequestRow({ request, approveDisabled, onOpenProfile, onApprove, onDecl
       <Pressable
         onPress={onOpenProfile}
         accessibilityRole="button"
-        accessibilityLabel={strings.losMios.requestProfileA11y(request.name)}
+        accessibilityLabel={strings.chatsTab.requestProfileA11y(request.name)}
         className="min-w-0 flex-1 flex-row items-center gap-3"
         style={({ pressed }) => ({ transform: [{ scale: pressed ? PRESS_SCALE : 1 }] })}
       >
@@ -308,7 +304,7 @@ function RequestRow({ request, approveDisabled, onOpenProfile, onApprove, onDecl
         style={({ pressed }) => ({ transform: [{ scale: pressed ? PRESS_SCALE : 1 }] })}
         className="px-2 py-2"
       >
-        <Text className="text-caption font-semibold text-ink-50">{strings.losMios.declineRequest}</Text>
+        <Text className="text-caption font-semibold text-ink-50">{strings.chatsTab.declineRequest}</Text>
       </Pressable>
       <Pressable
         onPress={onApprove}
@@ -330,7 +326,7 @@ function RequestRow({ request, approveDisabled, onOpenProfile, onApprove, onDecl
             className="text-caption font-bold"
             style={{ color: approveDisabled ? Colors.neutral.hint : acceptColors.text }}
           >
-            {strings.losMios.approveRequest}
+            {strings.chatsTab.approveRequest}
           </Text>
         </View>
       </Pressable>

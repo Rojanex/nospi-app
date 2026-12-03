@@ -20,10 +20,7 @@ const OLDER_FADE = [0.35, 0.65]
 /** Only fade when there are more messages than the faded ones. */
 const FADE_MIN_MESSAGES = OLDER_FADE.length + 1
 
-/**
- * Bottom button of the floating chat, same states as the plan's main button. Members get none.
- * Only "voy" does something here; pendiente / lleno / no se pudo just say where things stand.
- */
+/** Same states as the plan's button; members get none. Only "voy" is tappable. */
 export type ChatWindowAction = Exclude<JoinState, 'chat'>
 
 type Props = {

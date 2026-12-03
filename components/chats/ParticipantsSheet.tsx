@@ -130,10 +130,10 @@ export function ParticipantsSheet({
     })
 
   function confirmRemove(participant: Participant) {
-    Alert.alert(strings.losMios.removeMemberConfirmTitle(participant.name), undefined, [
+    Alert.alert(strings.chatsTab.removeMemberConfirmTitle(participant.name), undefined, [
       { text: 'Cancelar', style: 'cancel' },
       {
-        text: strings.losMios.removeMemberAction,
+        text: strings.chatsTab.removeMemberAction,
         style: 'destructive',
         onPress: () => {
           setExpandedRemoveId(null)
@@ -144,10 +144,10 @@ export function ParticipantsSheet({
   }
 
   function confirmLeave() {
-    Alert.alert(strings.losMios.leaveConfirmTitle, undefined, [
+    Alert.alert(strings.chatsTab.leaveConfirmTitle, undefined, [
       { text: 'Cancelar', style: 'cancel' },
       {
-        text: strings.losMios.secondLeaveAction,
+        text: strings.chatsTab.secondLeaveAction,
         style: 'destructive',
         onPress: onLeave,
       },
@@ -155,10 +155,10 @@ export function ParticipantsSheet({
   }
 
   function confirmDeletePlan() {
-    Alert.alert(strings.losMios.deletePlanConfirmTitle, undefined, [
+    Alert.alert(strings.chatsTab.deletePlanConfirmTitle, undefined, [
       { text: 'Cancelar', style: 'cancel' },
       {
-        text: strings.losMios.deletePlanAction,
+        text: strings.chatsTab.deletePlanAction,
         style: 'destructive',
         onPress: onDeletePlan,
       },
@@ -209,7 +209,7 @@ export function ParticipantsSheet({
                     <View className="mt-3 flex-row items-center justify-center gap-2 rounded-2xl bg-neutral-softTint px-3 py-2.5">
                       <Ionicons name="lock-closed" size={14} color={Colors.ink[40]} />
                       <Text className="text-body text-ink-50">
-                        {strings.losMios.readOnlyBanner}
+                        {strings.chatsTab.readOnlyBanner}
                       </Text>
                     </View>
                   ) : null}
@@ -270,7 +270,7 @@ export function ParticipantsSheet({
                             {participant.role === 'host' ? (
                               <View className="shrink-0 rounded-full bg-tone-orangeDark px-2.5 py-1">
                                 <Text className="text-label font-bold text-white">
-                                  {strings.losMios.hostBadge}
+                                  {strings.chatsTab.hostBadge}
                                 </Text>
                               </View>
                             ) : null}
@@ -283,7 +283,7 @@ export function ParticipantsSheet({
                                 hitSlop={8}
                               >
                                 <Text className="text-body font-semibold text-danger">
-                                  {strings.losMios.removeMemberAction}
+                                  {strings.chatsTab.removeMemberAction}
                                 </Text>
                               </Pressable>
                             ) : (
@@ -310,7 +310,7 @@ export function ParticipantsSheet({
                       className="w-full items-center rounded-full bg-danger py-[15px]"
                     >
                       <Text className="text-body font-bold text-white">
-                        {strings.losMios.deletePlanAction}
+                        {strings.chatsTab.deletePlanAction}
                       </Text>
                     </Pressable>
                   </View>
@@ -324,7 +324,7 @@ export function ParticipantsSheet({
                       className="w-full items-center rounded-full bg-buttons-brown py-[15px]"
                     >
                       <Text className="text-body font-bold text-white">
-                        {strings.losMios.leaveAction}
+                        {strings.chatsTab.leaveAction}
                       </Text>
                     </Pressable>
                   </View>

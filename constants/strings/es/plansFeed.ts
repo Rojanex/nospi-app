@@ -1,0 +1,53 @@
+import { DATE_TODAY } from './dates'
+
+export const plansFeed = {
+  nextPlanLabel: 'PRÓXIMO PARCHE:',
+  noNextPlan: '¿a qué plan te apuntas?',
+  noNextPlanCta: 'tus parches →',
+  feedHeader: '¿nos pillamos hoy?',
+
+
+  planCount: (n: number) => `${n} planes`,
+  filterAll: 'Todos',
+  filterToday: DATE_TODAY,
+  filterNearby: 'Cerca',
+  filterWeekend: 'Este finde',
+  nearbyLocationRequired: 'activa tu ubicación para ver qué hay cerca',
+  joinCta: 'voy',
+  joinPending: 'pendiente',
+  joinChat: 'chat',
+  joinFull: 'lleno',
+  joinDeclined: 'no se pudo',
+  cancelRequest: 'Cancelar solicitud',
+  planActionsA11y: 'Más opciones del plan',
+  firstRequestNotice: (host: string) => `Le avisamos a ${host}. Si te aprueba, podrás entrar al chat.`,
+  planFullNow: 'Se llenó justo ahora',
+  requestError: 'No pudimos enviar tu solicitud. Intenta de nuevo.',
+  cancelRequestError: 'No pudimos cancelar tu solicitud. Intenta de nuevo.',
+  emptyFeed: 'parece que no hay planes para ti, pero... y si los creas tú?',
+  emptyFeedToday: 'si no hay nada hoy, juntemonos :)',
+  emptyFeedWeekend: 'Tu señal para armar lo que sea',
+  endOfFeed: 'Tus gustos son de nicho, mejor busca a los tuyos',
+  endOfFeedAll: 'Llegaste al fin del scroll infinito wow...',
+  soloSpots: (spots: number) =>
+    spots === 1 ? '¡solo 1 cupo!' : `¡solo ${spots} cupos!`,
+  spotsInfo: (going: number, spots: number) =>
+    `${going} van · ${spots === 1 ? '1 cupo' : `${spots} cupos`}`,
+  spotsLeft: (spots: number) =>
+    spots === 1 ? '1 cupo' : `${spots} cupos`,
+  spotsFull: 'Ya estamos todos!',
+  hostPrefix: 'por',
+  hostCreatedByPrefix: 'creado por',
+  planDetailMore: 'Ver detalles',
+  planDetailClose: 'Cerrar',
+  descriptionTitle: 'DE QUE VA',
+  descriptionEmpty: 'Sin descripción todavía — el host no agregó detalles.',
+  likeA11y: (n: number) => (n === 1 ? 'Me gusta, 1 persona' : `Me gusta, ${n} personas`),
+  chatPreviewEmpty: 'aún nadie ha escrito — sé el primero',
+  chatPreviewMore: (n: number) => (n === 1 ? '+1 mensaje' : `+${n} mensajes`),
+  chatPreviewHiddenA11y: 'Mensaje oculto',
+  chatPeekHint: 'Mantén presionado para asomarte al chat',
+  chatPeekOlder: 'entra al parche para ver todo el chat',
+  chatPeekOpenA11y: 'Ver el chat del plan',
+  chatPeekBack: 'Volver al plan',
+}

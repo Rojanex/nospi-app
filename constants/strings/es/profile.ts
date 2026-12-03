@@ -1,0 +1,18 @@
+export const profile = {
+  title: 'Mi perfil',
+  founderPill: 'Founder',
+  instagramOpen: (handle: string) => `Abrir @${handle} en Instagram`,
+  statsCreated: 'parches creados',
+  statsAttended: 'asistidos',
+  founderCta: 'Sé parte del programa fundador',
+  recentPlansTitle: 'Tus últimos parches',
+  seeAll: 'ver todos',
+  emptyPlans: 'Aún no te has apuntado a nada :(',
+  emptyPlansCta: 'Encuentra tu primer parche',
+  likedPlansTitle: 'Planes que te gustan',
+  loadError: 'No pudimos cargar tu perfil. Intenta de nuevo.',
+  publicTitle: 'Perfil',
+  publicLoadError: 'No pudimos cargar este perfil. Intenta de nuevo.',
+  activityFingerprintLabel: 'se le ve en...',
+  retry: 'Intentar de nuevo',
+}

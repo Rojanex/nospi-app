@@ -63,45 +63,45 @@ export function ChatRow({
   // When a request is answered, the subtitle crossfades instead of jumping (not on first render).
   const subtitleEntering = mountedRef.current && !reducedMotion ? stateSwapEnter : undefined
   const previewText = pending
-    ? strings.losMios.requestPendingPreview
+    ? strings.chatsTab.requestPendingPreview
     : declined
-      ? strings.losMios.requestDeclinedPreview
+      ? strings.chatsTab.requestDeclinedPreview
       : item.previewText
   const cardBg = locked ? Colors.neutral.gray : meta.surface
   const circleBg = locked ? Colors.neutral.tinted : meta.surfaceStrong
 
   const swipeAction: SwipeAction = pending
     ? {
-        label: strings.losMios.cancelRequestAction,
+        label: strings.chatsTab.cancelRequestAction,
         backgroundColor: Colors.buttons.brown,
         onPress: onCancelRequest ?? (() => {}),
       }
     : declined
       ? isChatArchived(item)
         ? {
-            label: strings.losMios.unarchiveAction,
+            label: strings.chatsTab.unarchiveAction,
             backgroundColor: Colors.neutral.body,
             onPress: onUnarchive,
           }
         : {
-            label: strings.losMios.archiveAction,
+            label: strings.chatsTab.archiveAction,
             backgroundColor: Colors.tone.orangeDark,
             onPress: onArchive,
           }
       : isPlanActive(item.status)
     ? {
-        label: strings.losMios.leaveAction,
+        label: strings.chatsTab.leaveAction,
         backgroundColor: Colors.buttons.brown,
         onPress: onLeave,
       }
     : isChatArchived(item)
       ? {
-          label: strings.losMios.unarchiveAction,
+          label: strings.chatsTab.unarchiveAction,
           backgroundColor: Colors.neutral.body,
           onPress: onUnarchive,
         }
       : {
-          label: strings.losMios.archiveAction,
+          label: strings.chatsTab.archiveAction,
           backgroundColor: Colors.tone.orangeDark,
           onPress: onArchive,
         }
@@ -153,7 +153,7 @@ export function ChatRow({
               {item.isHost && item.pendingRequests > 0 && isPlanActive(item.status) ? (
                 <View
                   className="h-5 min-w-[20px] shrink-0 items-center justify-center rounded-full bg-buttons-orange px-1.5"
-                  accessibilityLabel={strings.losMios.requestsTabA11y(item.pendingRequests)}
+                  accessibilityLabel={strings.chatsTab.requestsTabA11y(item.pendingRequests)}
                 >
                   <Text className="text-label font-bold text-black-100">{item.pendingRequests}</Text>
                 </View>
@@ -161,7 +161,7 @@ export function ChatRow({
               {item.isHost ? (
                 <View className="shrink-0 rounded-full bg-tone-orangeDark px-2.5 py-1">
                   <Text className="text-label font-bold text-white">
-                    {strings.losMios.hostBadge}
+                    {strings.chatsTab.hostBadge}
                   </Text>
                 </View>
               ) : null}

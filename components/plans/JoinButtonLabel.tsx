@@ -21,10 +21,7 @@ export function joinStateLabel(state: JoinState): string {
   }
 }
 
-/**
- * Colors per state. voy: filled (the one action that asks for something). pendiente: quiet,
- * it's waiting. chat: outlined in orange, there's something to open. lleno / no se pudo: muted.
- */
+/** Only "voy" is filled: it's the one state that asks for something. */
 export function joinStateColors(state: JoinState): {
   background: string
   border: string
@@ -49,11 +46,7 @@ type Props = {
 }
 
 
-/**
- * The label crossfades in when the state changes (voy → pendiente → chat), so the change reads
- * as the same button answering, not a new one. Keyed by state; nothing animates on first mount,
- * so cards scrolling into the feed don't fade in.
- */
+/** Crossfades on a state change, never on first mount (cards scrolling in don't animate). */
 export function JoinButtonLabel({ state, className = '', style }: Props) {
   const reducedMotion = useReducedMotion()
   const mountedRef = useRef(false)

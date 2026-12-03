@@ -11,11 +11,7 @@ import { supabase } from '@/lib/supabase'
 import { useEffect, useState } from 'react'
 import { AppState } from 'react-native'
 
-/**
- * Pending requests on the host's active plans, for the Chats tab badge (NOS-64). It stands in
- * for push until NOS-15. Reads the chat list (shared cache) and keeps it fresh: on start, when
- * the app comes back, when plans change, and live when someone asks to join a plan you host.
- */
+/** Chats tab badge for hosts; stands in for push until NOS-15. */
 export function usePendingRequestsBadge(): number {
   const [count, setCount] = useState(() => countPendingRequests(getChatListCache() ?? []))
   const [hostedPlanIdsKey, setHostedPlanIdsKey] = useState('')

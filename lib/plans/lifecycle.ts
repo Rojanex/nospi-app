@@ -99,10 +99,7 @@ export async function cancelJoinRequest(planId: string): Promise<void> {
 
 export type JoinRequestAnswer = 'approved' | 'declined' | 'requested'
 
-/**
- * Host only. 'approved' and 'declined' answer a request; 'requested' undoes a decline.
- * On approval the host's app writes the "se unió al plan" message (text lives in strings.ts).
- */
+/** Host only. 'requested' undoes a decline; approving also writes the "se unió" message. */
 export async function answerJoinRequest(
   planId: string,
   userId: string,

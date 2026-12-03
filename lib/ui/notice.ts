@@ -1,10 +1,6 @@
 import { NOTICE_DURATION_MS } from '@/lib/env_reader'
 
-/**
- * Floating notices (fading message at the bottom). Call showNotice() from anywhere;
- * <NoticeHost /> is mounted once in the root layout and draws the current one.
- * One notice at a time: a new one replaces the previous.
- */
+/** One notice at a time, drawn by <NoticeHost /> (mounted once in the root layout). */
 export type Notice = {
   id: number
   message: string
